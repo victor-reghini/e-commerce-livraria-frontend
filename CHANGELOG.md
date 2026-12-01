@@ -9,13 +9,6 @@ e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Não Lançado] - Sprints Planejadas
 
-### [Sprint 2] - Catálogo, SKUs, Kits e Importação em Massa
-- **Adicionado**: CRUD completo de Taxonomia: Categorias, Autores e Editoras (`/api/v1/taxonomy/*`).
-- **Adicionado**: Gestão hierárquica de Produtos e Variações de SKU com validação de ISBN-10/13.
-- **Adicionado**: Upload direto para MinIO/S3 via Presigned URLs para capas e e-books com progresso visual.
-- **Adicionado**: Construtor visual de Kits com decomposição fiscal e rateio proporcional de centavos.
-- **Adicionado**: Módulo de importação em streaming de planilhas XLSX/CSV com auditoria linha a linha.
-
 ### [Sprint 3] - Múltiplos Estoques, Feiras e Auditoria Cega
 - **Adicionado**: Gestão de filiais e stands itinerantes de feiras (`/api/v1/companies`).
 - **Adicionado**: Remessas de estoque entre filiais com reserva temporária e emissão do Romaneio de Carga.
@@ -45,6 +38,26 @@ e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 - **Adicionado**: Cancelamento homologado perante a SEFAZ com justificativa legal mínima de 15 caracteres.
 - **Adicionado**: Trilha de auditoria imutável com mascaramento de dados sensíveis (LGPD e PCI-DSS).
 - **Adicionado**: Dashboard de observabilidade e métricas de saúde das Virtual Threads do Java 21 Loom.
+
+---
+
+## [1.1.0-sprint2] - 2026-11-12
+
+### Adicionado
+- **Taxonomia do Acervo (`/admin/taxonomy`)**:
+  - CRUD completo em interface com abas para **Categorias**, **Autores** e **Editoras** integrados ao `taxonomyApi` (`/api/v1/taxonomy/*`).
+- **Gestão Hierárquica de Produtos e Variações de SKU (`/admin/catalog`)**:
+  - Modal com separação clara entre Produto Pai (Título, Slug, Sinopse, Categoria, Autor, Editora) e Variações de SKU.
+  - Validação algorítmica em tempo real de ISBN-10 e ISBN-13 com cálculo de dígito verificador ponderado e detecção de erros em `lib/utils/isbn.ts`.
+  - Campos de pesos e dimensões cúbicas para frete, preço de venda e custo.
+  - Upload direto para MinIO/S3 via **Presigned URLs** com barra de progresso visual (`/upload-cover-url` e `/upload-ebook-url`) desacoplando o backend.
+- **Construtor Visual de Kits Virtuais**:
+  - Seleção de múltiplos SKUs e quantidades constituintes.
+  - Cálculo e exibição em tempo real do **Saldo Virtual Disponível** e identificação do SKU gargalo (`/skus/{skuId}/stock`).
+  - Simulador de **Decomposição Fiscal** para emissão de NF-e Modelo 55 com rateio proporcional e ajuste de centavos (*Penny Rounding*).
+- **Importação em Lote de Planilhas (Streaming XLSX/CSV)**:
+  - Dropzone com drag-and-drop e barra de progresso de upload (`POST /api/v1/products/import`).
+  - Painel de auditoria detalhado com total de linhas, contagem de sucessos e grid de falhas linha a linha (linha, motivo e dado inválido).
 
 ---
 

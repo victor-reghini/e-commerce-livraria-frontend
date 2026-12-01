@@ -22,14 +22,17 @@ export function Providers({ children }: { children: React.ReactNode }) {
   const fetchTenantInfo = useTenantStore((state) => state.fetchTenantInfo);
   const fetchProfile = useAuthStore((state) => state.fetchProfile);
   const accessToken = useAuthStore((state) => state.accessToken);
+  const user = useAuthStore((state) => state.user);
 
   useEffect(() => {
-    // Carrega branding do tenant e perfil do usuário na inicialização
     fetchTenantInfo();
-    if (accessToken) {
+  }, [fetchTenantInfo]);
+
+  useEffect(() => {
+    if (accessToken && !user) {
       fetchProfile();
     }
-  }, [fetchTenantInfo, fetchProfile, accessToken]);
+  }, [fetchProfile, accessToken, user]);
 
   return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
 }

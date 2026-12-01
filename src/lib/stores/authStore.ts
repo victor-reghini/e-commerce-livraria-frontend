@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
+import { apiClient } from '../api/client';
 import { authApi } from '../api/auth';
 import {
   setStoredTokens,
@@ -8,6 +9,8 @@ import {
   getStoredRefreshToken,
   getStoredBranchId,
   setStoredBranchId,
+  getStoredTenantId,
+  setStoredTenantId,
 } from '../api/tokens';
 import type { User, UserRole, LoginRequest } from '@/types/auth';
 
@@ -48,13 +51,28 @@ export const useAuthStore = create<AuthState>()(
           const response = await authApi.login(credentials);
           setStoredTokens(response.accessToken, response.refreshToken);
 
-          const defaultBranch = response.user.allowedBranchIds?.[0] || null;
+          const user: User = response.user ?? {
+            id: response.userId || '',
+            name: response.name || '',
+            email: response.email || credentials.email,
+            role: response.role || 'CUSTOMER',
+            tenantId: response.tenantId || getStoredTenantId(),
+            permissions: response.permissions || [],
+            allowedBranchIds: response.allowedBranchIds || [],
+            active: true,
+          };
+
+          if (user.tenantId) {
+            setStoredTenantId(user.tenantId);
+          }
+
+          const defaultBranch = user.allowedBranchIds?.[0] || null;
           if (defaultBranch) {
             setStoredBranchId(defaultBranch);
           }
 
           set({
-            user: response.user,
+            user,
             accessToken: response.accessToken,
             refreshToken: response.refreshToken,
             activeBranchId: defaultBranch,
@@ -81,6 +99,9 @@ export const useAuthStore = create<AuthState>()(
       },
 
       logout: () => {
+        if (getStoredAccessToken()) {
+          apiClient.post('/api/v1/auth/logout').catch(() => {});
+        }
         clearStoredAuth();
         set({
           user: null,
@@ -100,18 +121,34 @@ export const useAuthStore = create<AuthState>()(
         set({ isLoading: true });
         try {
           const profile = await authApi.getProfile();
-          set({ user: profile, isAuthenticated: true, isLoading: false });
-          return profile;
-        } catch (err) {
-          // If profile fails, clear invalid auth
-          clearStoredAuth();
-          set({
-            user: null,
-            accessToken: null,
-            refreshToken: null,
-            isAuthenticated: false,
-            isLoading: false,
-          });
+          const currentUser = get().user;
+          const branchIds = profile.companyIds ?? profile.allowedBranchIds ?? [];
+          const normalizedUser: User = {
+            ...profile,
+            id: profile.id || (profile as unknown as { userId?: string }).userId || '',
+            permissions: profile.permissions ?? currentUser?.permissions ?? [],
+            companyIds: branchIds,
+            allowedBranchIds: branchIds,
+          };
+          set({ user: normalizedUser, isAuthenticated: true, isLoading: false });
+          return normalizedUser;
+        } catch (err: unknown) {
+          const status =
+            err && typeof err === 'object' && 'response' in err
+              ? (err as { response?: { status?: number } }).response?.status
+              : undefined;
+          if (status === 401) {
+            clearStoredAuth();
+            set({
+              user: null,
+              accessToken: null,
+              refreshToken: null,
+              isAuthenticated: false,
+              isLoading: false,
+            });
+          } else {
+            set({ isLoading: false });
+          }
           return null;
         }
       },

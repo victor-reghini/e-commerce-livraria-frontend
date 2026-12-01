@@ -37,8 +37,9 @@ export const useTenantStore = create<TenantState>()(
         try {
           const info = await authApi.getTenantInfo();
           set({ tenantInfo: info, isLoading: false });
-          if (info.primaryColor) {
-            get().applyBrandColors(info.primaryColor);
+          const primaryColor = info.primaryColor || info.visualSettings?.primary_color;
+          if (primaryColor) {
+            get().applyBrandColors(primaryColor);
           }
           return info;
         } catch (err: unknown) {

@@ -53,9 +53,14 @@ apiClient.interceptors.request.use(
       }
     }
 
-    // 3. Injeta Authorization Bearer Token (se existir e não for login/refresh público)
+    // 3. Injeta Authorization Bearer Token (se existir e não for endpoint público de auth)
+    const requestUrl = config.url || '';
+    const isPublicAuthEndpoint =
+      requestUrl.includes('/api/v1/auth/login') ||
+      requestUrl.includes('/api/v1/auth/refresh') ||
+      requestUrl.includes('/api/v1/auth/tenant-info');
     const token = getStoredAccessToken();
-    if (token && !config.headers['Authorization']) {
+    if (token && !isPublicAuthEndpoint && !config.headers['Authorization']) {
       config.headers['Authorization'] = `Bearer ${token}`;
     }
 

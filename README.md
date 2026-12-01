@@ -79,18 +79,16 @@ src/
 
 ---
 
-### [ ] Sprint 2: Painel Administrativo — Catálogo, SKUs, Kits e Importação em Massa
-- [ ] **Taxonomia**: CRUD de Categorias, Autores e Editoras (`/api/v1/taxonomy/*`).
-- [ ] **Gestão de Produtos e SKUs**:
-  - Formulário hierárquico: Produto Pai (título, slug, sinopse) e Variações/SKUs (código SKU, EAN-13, ISBN-10/13 com validação em tempo real, tipo de encadernação, dimensões e pesos para frete, preço de venda e custo).
-  - Upload direto para S3/MinIO via Presigned URLs:
-    - Solicitar URL via POST `/api/v1/products/{id}/upload-cover-url` ou `/upload-ebook-url`.
-    - Executar upload binário PUT diretamente para a nuvem com barra de progresso.
-- [ ] **Construtor Visual de Kits Virtuais**:
+### [x] Sprint 2: Painel Administrativo — Catálogo, SKUs, Kits e Importação em Massa
+- [x] **Taxonomia**: CRUD de Categorias, Autores e Editoras (`/api/v1/taxonomy/*`).
+- [x] **Gestão de Produtos e SKUs**:
+  - Formulário hierárquico: Produto Pai (título, slug, sinopse) e Variações/SKUs (código SKU, EAN-13, ISBN-10/13 com validação algorítmica em tempo real, tipo de encadernação, dimensões e pesos para frete, preço de venda e custo).
+  - Upload direto para S3/MinIO via Presigned URLs com barra de progresso (`/upload-cover-url` e `/upload-ebook-url`).
+- [x] **Construtor Visual de Kits Virtuais**:
   - Interface para selecionar itens constituintes e quantidades.
-  - Exibição em tempo real do saldo virtual disponível (`GET /api/v1/products/skus/{skuId}/stock?companyId={id}`).
+  - Exibição em tempo real do saldo virtual disponível calculado pela API (`GET /api/v1/products/skus/{skuId}/stock?companyId={id}`).
   - Card de pré-visualização da decomposição fiscal e rateio proporcional de centavos (`GET /api/v1/products/skus/{skuId}/fiscal-decomposition?invoicedTotal={valor}`).
-- [ ] **Importação em Lote de Planilhas (Streaming XLSX/CSV)**:
+- [x] **Importação em Lote de Planilhas (Streaming XLSX/CSV)**:
   - Dropzone para upload de planilhas (`POST /api/v1/products/import`).
   - Tabela com auditoria de falhas linha a linha (linha, motivo e dado inválido).
 

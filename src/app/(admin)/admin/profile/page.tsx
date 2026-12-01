@@ -4,7 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import * as z from 'zod';
-import { authApi } from '@/lib/api/auth';
+import { usersApi } from '@/lib/api/users';
 import { useAuthStore } from '@/lib/stores/authStore';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -62,18 +62,55 @@ export default function ProfilePage() {
   }, [user, reset]);
 
   const onSubmit = async (data: ProfileFormData) => {
+    if (!user?.id) {
+      setErrorMessage('Usuário não identificado. Faça login novamente.');
+      return;
+    }
+
+    if (data.newPassword) {
+      if (!data.currentPassword) {
+        setErrorMessage('Informe a senha atual para definir uma nova senha.');
+        return;
+      }
+      if (data.newPassword.length < 6) {
+        setErrorMessage('A nova senha deve ter no mínimo 6 caracteres.');
+        return;
+      }
+    }
+
     setIsLoading(true);
     setSuccessMessage(null);
     setErrorMessage(null);
 
     try {
-      const updated = await authApi.updateProfile({
+      const updated = await usersApi.updateUser(user.id, {
         name: data.name,
         email: data.email,
+        role: user.role,
       });
 
-      setUser(updated);
-      setSuccessMessage('Perfil atualizado com sucesso!');
+      if (data.newPassword && data.currentPassword) {
+        await usersApi.changePassword(user.id, {
+          oldPassword: data.currentPassword,
+          newPassword: data.newPassword,
+        });
+      }
+
+      setUser({
+        ...updated,
+        permissions: user.permissions,
+      });
+      reset({
+        name: updated.name,
+        email: updated.email,
+        currentPassword: '',
+        newPassword: '',
+      });
+      setSuccessMessage(
+        data.newPassword
+          ? 'Perfil e senha atualizados com sucesso!'
+          : 'Perfil atualizado com sucesso!'
+      );
     } catch (err: unknown) {
       const msg =
         err && typeof err === 'object' && 'response' in err
@@ -152,8 +189,8 @@ export default function ProfilePage() {
               <div className="flex justify-between">
                 <span>Filiais Permitidas:</span>
                 <span className="font-medium text-foreground">
-                  {user?.allowedBranchIds?.length
-                    ? `${user.allowedBranchIds.length} filial(is)`
+                  {(user?.companyIds ?? user?.allowedBranchIds)?.length
+                    ? `${(user?.companyIds ?? user?.allowedBranchIds)?.length} filial(is)`
                     : 'Acesso Global'}
                 </span>
               </div>

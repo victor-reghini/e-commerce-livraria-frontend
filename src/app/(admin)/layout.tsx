@@ -55,9 +55,12 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     authApi
       .getCompanies()
       .then((data) => {
-        setBranches(data);
-        if (data.length > 0 && !activeBranchId) {
-          setActiveBranchId(data[0].id);
+        const list = Array.isArray(data)
+          ? data
+          : (data as unknown as { content?: Branch[] })?.content || [];
+        setBranches(list);
+        if (list.length > 0 && !activeBranchId) {
+          setActiveBranchId(list[0].id);
         }
       })
       .catch(() => {

@@ -11,6 +11,8 @@ export interface User {
   email: string;
   role: UserRole;
   tenantId: string;
+  permissions?: string[];
+  companyIds?: string[];
   allowedBranchIds?: string[];
   active: boolean;
   createdAt?: string;
@@ -27,14 +29,23 @@ export interface AuthTokens {
   refreshToken?: string;
   tokenType?: string;
   expiresIn?: number;
+  expiresInSeconds?: number;
 }
 
 export interface LoginResponse {
   accessToken: string;
   refreshToken: string;
   tokenType: string;
-  expiresIn: number;
-  user: User;
+  expiresIn?: number;
+  expiresInSeconds?: number;
+  userId?: string;
+  tenantId?: string;
+  name?: string;
+  email?: string;
+  role?: UserRole;
+  permissions?: string[];
+  allowedBranchIds?: string[];
+  user?: User;
 }
 
 export interface RefreshTokenRequest {
@@ -45,17 +56,25 @@ export interface RefreshTokenResponse {
   accessToken: string;
   refreshToken: string;
   tokenType: string;
-  expiresIn: number;
+  expiresIn?: number;
+  expiresInSeconds?: number;
 }
 
 export interface TenantInfo {
-  id: string;
+  id?: string;
+  tenantId?: string;
   name: string;
+  tradeName?: string;
   slug: string;
   logoUrl?: string | null;
   primaryColor?: string | null;
+  visualSettings?: {
+    primary_color?: string;
+    secondary_color?: string;
+    [key: string]: unknown;
+  };
   cnpj?: string;
-  active: boolean;
+  active?: boolean;
 }
 
 export interface Branch {
@@ -65,7 +84,8 @@ export interface Branch {
   tradeName?: string;
   cnpj: string;
   ie?: string;
-  isHeadquarters: boolean;
+  headquarters?: boolean;
+  isHeadquarters?: boolean;
   active: boolean;
 }
 

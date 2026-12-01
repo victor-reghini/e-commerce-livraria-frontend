@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { usersApi, CreateUserData } from '@/lib/api/users';
+import { usersApi } from '@/lib/api/users';
 import { authApi } from '@/lib/api/auth';
 import type { User, UserRole, Branch } from '@/types/auth';
 import { Button } from '@/components/ui/button';
@@ -19,7 +19,7 @@ import {
   Users,
   UserPlus,
   Edit2,
-  Trash2,
+  Power,
   Shield,
   Building2,
   Search,
@@ -27,7 +27,21 @@ import {
   XCircle,
   RefreshCw,
   X,
+  Info,
 } from 'lucide-react';
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+interface UserFormState {
+  name: string;
+  email: string;
+  password: string;
+  role: UserRole;
+  companyIds: string[];
+  active: boolean;
+}
+
+const getUserCompanyIds = (u: User): string[] => u.companyIds ?? u.allowedBranchIds ?? [];
 
 const ROLES: { value: UserRole; label: string; description: string }[] = [
   { value: 'TENANT_ADMIN', label: 'Administrador do Tenant', description: 'Acesso total a todas as filiais e módulos' },
@@ -46,12 +60,12 @@ export default function UsersManagementPage() {
   const [editingUser, setEditingUser] = useState<User | null>(null);
 
   // Form State
-  const [formData, setFormData] = useState<CreateUserData>({
+  const [formData, setFormData] = useState<UserFormState>({
     name: '',
     email: '',
     password: '',
     role: 'ATTENDANT',
-    allowedBranchIds: [],
+    companyIds: [],
     active: true,
   });
   const [formError, setFormError] = useState<string | null>(null);
@@ -60,7 +74,7 @@ export default function UsersManagementPage() {
   const loadData = async () => {
     setIsLoading(true);
     try {
-      const [usersData, branchesData] = await Promise.all([
+      const [usersData, rawBranches] = await Promise.all([
         usersApi.listUsers().catch(() => [
           // Fallback demo data se endpoint ainda não tiver dados
           {
@@ -69,7 +83,7 @@ export default function UsersManagementPage() {
             email: 'admin@livrariamatriz.com.br',
             role: 'TENANT_ADMIN' as UserRole,
             tenantId: '00000000-0000-0000-0000-000000000001',
-            allowedBranchIds: ['filial-matriz-01'],
+            companyIds: ['filial-matriz-01'],
             active: true,
           },
           {
@@ -78,7 +92,7 @@ export default function UsersManagementPage() {
             email: 'carlos.pdv@livrariamatriz.com.br',
             role: 'ATTENDANT' as UserRole,
             tenantId: '00000000-0000-0000-0000-000000000001',
-            allowedBranchIds: ['filial-matriz-01'],
+            companyIds: ['filial-matriz-01'],
             active: true,
           },
         ]),
@@ -88,7 +102,7 @@ export default function UsersManagementPage() {
             tenantId: '00000000-0000-0000-0000-000000000001',
             name: 'Livraria Matriz - Jardins',
             cnpj: '12.345.678/0001-90',
-            isHeadquarters: true,
+            headquarters: true,
             active: true,
           },
           {
@@ -96,13 +110,16 @@ export default function UsersManagementPage() {
             tenantId: '00000000-0000-0000-0000-000000000001',
             name: 'Stand Bienal do Livro',
             cnpj: '12.345.678/0002-71',
-            isHeadquarters: false,
+            headquarters: false,
             active: true,
           },
         ]),
       ]);
 
-      setUsers(usersData);
+      const branchesData = Array.isArray(rawBranches)
+        ? rawBranches
+        : (rawBranches as unknown as { content?: Branch[] })?.content || [];
+      setUsers(Array.isArray(usersData) ? usersData : []);
       setBranches(branchesData);
     } catch {
       // Ignora erro geral
@@ -122,7 +139,7 @@ export default function UsersManagementPage() {
       email: '',
       password: '',
       role: 'ATTENDANT',
-      allowedBranchIds: branches.map((b) => b.id),
+      companyIds: branches.map((b) => b.id).filter((id) => UUID_REGEX.test(id)),
       active: true,
     });
     setFormError(null);
@@ -136,20 +153,24 @@ export default function UsersManagementPage() {
       email: user.email,
       password: '',
       role: user.role,
-      allowedBranchIds: user.allowedBranchIds || [],
+      companyIds: getUserCompanyIds(user),
       active: user.active,
     });
     setFormError(null);
     setIsModalOpen(true);
   };
 
-  const handleDelete = async (userId: string) => {
-    if (!confirm('Deseja realmente excluir este usuário?')) return;
+  const handleToggleStatus = async (user: User) => {
+    const nextActive = !user.active;
+    const actionLabel = nextActive ? 'ativar' : 'inativar';
+    if (!confirm(`Deseja realmente ${actionLabel} o usuário ${user.name}?`)) return;
     try {
-      await usersApi.deleteUser(userId);
-      setUsers((prev) => prev.filter((u) => u.id !== userId));
+      await usersApi.toggleStatus(user.id, nextActive);
+      setUsers((prev) =>
+        prev.map((u) => (u.id === user.id ? { ...u, active: nextActive } : u))
+      );
     } catch {
-      alert('Falha ao remover usuário.');
+      alert(`Falha ao ${actionLabel} usuário.`);
     }
   };
 
@@ -159,20 +180,37 @@ export default function UsersManagementPage() {
     setIsSubmitting(true);
 
     try {
+      const validCompanyIds = formData.companyIds.filter((id) => UUID_REGEX.test(id));
+
       if (editingUser) {
-        const payload: Partial<CreateUserData> = {
+        let updated = await usersApi.updateUser(editingUser.id, {
           name: formData.name,
           email: formData.email,
           role: formData.role,
-          allowedBranchIds: formData.allowedBranchIds,
-          active: formData.active,
-        };
-        if (formData.password) payload.password = formData.password;
+        });
 
-        const updated = await usersApi.updateUser(editingUser.id, payload);
+        try {
+          updated = await usersApi.assignCompanies(editingUser.id, validCompanyIds);
+        } catch (err) {
+          if (validCompanyIds.length > 0 || getUserCompanyIds(editingUser).length > 0) {
+            throw err;
+          }
+        }
+
+        if (formData.active !== editingUser.active) {
+          await usersApi.toggleStatus(editingUser.id, formData.active);
+          updated = { ...updated, active: formData.active };
+        }
+
         setUsers((prev) => prev.map((u) => (u.id === editingUser.id ? updated : u)));
       } else {
-        const created = await usersApi.createUser(formData);
+        const created = await usersApi.createUser({
+          name: formData.name,
+          email: formData.email,
+          password: formData.password,
+          role: formData.role,
+          companyIds: validCompanyIds,
+        });
         setUsers((prev) => [created, ...prev]);
       }
       setIsModalOpen(false);
@@ -189,16 +227,16 @@ export default function UsersManagementPage() {
   };
 
   const toggleBranchSelection = (branchId: string) => {
-    const current = formData.allowedBranchIds || [];
+    const current = formData.companyIds || [];
     if (current.includes(branchId)) {
       setFormData({
         ...formData,
-        allowedBranchIds: current.filter((id) => id !== branchId),
+        companyIds: current.filter((id) => id !== branchId),
       });
     } else {
       setFormData({
         ...formData,
-        allowedBranchIds: [...current, branchId],
+        companyIds: [...current, branchId],
       });
     }
   };
@@ -312,9 +350,9 @@ export default function UsersManagementPage() {
                         </Badge>
                       </td>
                       <td className="px-6 py-4 text-xs text-muted-foreground">
-                        {user.allowedBranchIds && user.allowedBranchIds.length > 0 ? (
+                        {getUserCompanyIds(user).length > 0 ? (
                           <div className="flex flex-wrap gap-1">
-                            {user.allowedBranchIds.map((bid) => {
+                            {getUserCompanyIds(user).map((bid) => {
                               const b = branches.find((item) => item.id === bid);
                               return (
                                 <span
@@ -360,11 +398,15 @@ export default function UsersManagementPage() {
                           <Button
                             variant="ghost"
                             size="sm"
-                            className="h-8 w-8 p-0 text-destructive hover:bg-destructive/10"
-                            onClick={() => handleDelete(user.id)}
-                            title="Excluir"
+                            className={`h-8 w-8 p-0 ${
+                              user.active
+                                ? 'text-destructive hover:bg-destructive/10'
+                                : 'text-emerald-600 hover:bg-emerald-500/10'
+                            }`}
+                            onClick={() => handleToggleStatus(user)}
+                            title={user.active ? 'Inativar' : 'Ativar'}
                           >
-                            <Trash2 className="w-4 h-4" />
+                            <Power className="w-4 h-4" />
                           </Button>
                         </div>
                       </td>
@@ -424,19 +466,29 @@ export default function UsersManagementPage() {
                 />
               </div>
 
-              <div className="space-y-2">
-                <Label htmlFor="form-password">
-                  {editingUser ? 'Senha (deixe em branco para não alterar)' : 'Senha de Acesso'}
-                </Label>
-                <Input
-                  id="form-password"
-                  type="password"
-                  value={formData.password}
-                  onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-                  placeholder="••••••••••••"
-                  required={!editingUser}
-                />
-              </div>
+              {!editingUser ? (
+                <div className="space-y-2">
+                  <Label htmlFor="form-password">Senha de Acesso (mín. 6 caracteres)</Label>
+                  <Input
+                    id="form-password"
+                    type="password"
+                    value={formData.password}
+                    onChange={(e) => setFormData({ ...formData, password: e.target.value })}
+                    placeholder="••••••••••••"
+                    minLength={6}
+                    required
+                  />
+                </div>
+              ) : (
+                <div className="p-3 rounded-lg bg-muted/60 border border-border text-xs text-muted-foreground flex items-start gap-2">
+                  <Info className="w-4 h-4 text-primary shrink-0 mt-0.5" />
+                  <span>
+                    A alteração de senha deve ser feita pelo próprio usuário em{' '}
+                    <strong className="text-foreground">Meu Perfil</strong> (informando a senha
+                    atual).
+                  </span>
+                </div>
+              )}
 
               <div className="space-y-2">
                 <Label htmlFor="form-role">Papel no Sistema (RBAC)</Label>
@@ -459,7 +511,8 @@ export default function UsersManagementPage() {
                 <Label>Filiais com Acesso Autorizado</Label>
                 <div className="space-y-2 border border-border rounded-lg p-3 max-h-36 overflow-y-auto">
                   {branches.map((b) => {
-                    const isChecked = formData.allowedBranchIds?.includes(b.id);
+                    const isChecked = formData.companyIds.includes(b.id);
+                    const isHq = b.headquarters ?? b.isHeadquarters;
                     return (
                       <label
                         key={b.id}
@@ -472,7 +525,7 @@ export default function UsersManagementPage() {
                           className="rounded border-input text-primary focus:ring-primary"
                         />
                         <span>{b.name}</span>
-                        {b.isHeadquarters && (
+                        {isHq && (
                           <Badge variant="outline" className="text-[10px] py-0">
                             Matriz
                           </Badge>
@@ -483,19 +536,21 @@ export default function UsersManagementPage() {
                 </div>
               </div>
 
-              {/* Status Ativo */}
-              <div className="flex items-center gap-2 pt-2">
-                <input
-                  type="checkbox"
-                  id="form-active"
-                  checked={formData.active}
-                  onChange={(e) => setFormData({ ...formData, active: e.target.checked })}
-                  className="rounded border-input text-primary focus:ring-primary"
-                />
-                <Label htmlFor="form-active" className="cursor-pointer text-xs">
-                  Colaborador ativo (habilitado para autenticar)
-                </Label>
-              </div>
+              {/* Status Ativo (somente edição via PATCH /status) */}
+              {editingUser && (
+                <div className="flex items-center gap-2 pt-2">
+                  <input
+                    type="checkbox"
+                    id="form-active"
+                    checked={formData.active}
+                    onChange={(e) => setFormData({ ...formData, active: e.target.checked })}
+                    className="rounded border-input text-primary focus:ring-primary"
+                  />
+                  <Label htmlFor="form-active" className="cursor-pointer text-xs">
+                    Colaborador ativo (habilitado para autenticar)
+                  </Label>
+                </div>
+              )}
 
               <div className="flex justify-end gap-3 pt-4 border-t border-border">
                 <Button
