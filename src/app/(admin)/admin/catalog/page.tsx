@@ -40,15 +40,29 @@ import {
   Calculator,
   PackageCheck,
   AlertTriangle,
+  BookOpen,
+  Download,
+  ExternalLink,
+  Paperclip,
 } from 'lucide-react';
 
 const BINDING_OPTIONS: { value: BindingType; label: string }[] = [
   { value: 'BROCHURA', label: 'Brochura' },
   { value: 'CAPA_DURA', label: 'Capa Dura' },
-  { value: 'EBOOK', label: 'E-Book Digital' },
+  { value: 'DIGITAL_EBOOK', label: 'E-Book Digital' },
   { value: 'ESPIRAL', label: 'Espiral' },
   { value: 'OUTRO', label: 'Outro' },
 ];
+
+function formatBytes(bytes?: number): string {
+  if (!bytes || bytes <= 0) return '';
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
+function resolveProductCover(prod: Product): string | undefined {
+  return prod.coverUrl || prod.skus?.find((s) => s.coverUrl)?.coverUrl || undefined;
+}
 
 export default function CatalogPage() {
   const [products, setProducts] = useState<Product[]>([]);
@@ -59,6 +73,9 @@ export default function CatalogPage() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState('');
+  const [mediaFilter, setMediaFilter] = useState<
+    'ALL' | 'ACTIVE' | 'WITH_EBOOK' | 'WITH_ATTACHMENTS' | 'WITHOUT_COVER'
+  >('ALL');
 
   // Modais
   const [isProductModalOpen, setIsProductModalOpen] = useState(false);
@@ -119,7 +136,7 @@ export default function CatalogPage() {
     setLoadError(null);
     try {
       const [prods, cats, auts, pubs] = await Promise.all([
-        catalogApi.listProducts({ size: 500 }),
+        catalogApi.listProducts({ size: 700 }),
         taxonomyApi.listCategories().catch(() => [] as Category[]),
         taxonomyApi.listAuthors().catch(() => [] as Author[]),
         taxonomyApi.listPublishers().catch(() => [] as Publisher[]),
@@ -262,34 +279,79 @@ export default function CatalogPage() {
     }
   };
 
+  const refreshProductInState = async (productId: string) => {
+    const fresh = await catalogApi.getProductById(productId);
+    setEditingProduct((curr) => (curr && curr.id === productId ? fresh : curr));
+    setProducts((prev) => prev.map((p) => (p.id === productId ? fresh : p)));
+    setProductForm((prev) => ({ ...prev, skus: fresh.skus || prev.skus }));
+  };
+
   // --- Upload Presigned URL S3/MinIO ---
-  const handleUploadCover = async (productId: string, file: File) => {
+  const handleUploadCover = async (productId: string, file: File, skuId?: string, primary = true) => {
     setUploadingField('cover');
+    setUploadProgress((prev) => ({ ...prev, cover: 10 }));
     try {
-      const presigned = await catalogApi.getCoverUploadUrl(productId, file.name, file.type);
-      await catalogApi.uploadBinaryToPresignedUrl(presigned.uploadUrl, file, file.type, (pct) => {
+      const contentType = file.type || 'image/jpeg';
+      const presigned = await catalogApi.getCoverUploadUrl(productId, file.name, contentType);
+      await catalogApi.uploadBinaryToPresignedUrl(presigned.uploadUrl, file, contentType, (pct) => {
         setUploadProgress((prev) => ({ ...prev, cover: pct }));
       });
-      alert('Capa do livro enviada com sucesso para o MinIO/S3!');
+      await catalogApi.registerProductImage(productId, {
+        skuId,
+        s3Key: presigned.s3Key,
+        primary,
+      });
+      await refreshProductInState(productId);
+      alert('Capa vinculada ao livro com sucesso!');
     } catch {
-      alert('Falha no upload direto para a nuvem.');
+      alert('Falha no upload direto da capa para o MinIO/S3.');
     } finally {
       setUploadingField(null);
     }
   };
 
-  const handleUploadEbook = async (productId: string, file: File) => {
-    setUploadingField('ebook');
+  const handleDeleteImage = async (productId: string, imageId: string) => {
+    if (!confirm('Remover o vínculo desta imagem?')) return;
     try {
-      const presigned = await catalogApi.getEbookUploadUrl(productId, file.name, file.type);
-      await catalogApi.uploadBinaryToPresignedUrl(presigned.uploadUrl, file, file.type, (pct) => {
+      await catalogApi.deleteProductImage(productId, imageId);
+      await refreshProductInState(productId);
+    } catch {
+      alert('Falha ao remover imagem.');
+    }
+  };
+
+  const handleUploadEbook = async (productId: string, skuId: string, file: File) => {
+    setUploadingField('ebook');
+    setUploadProgress((prev) => ({ ...prev, ebook: 10 }));
+    try {
+      const lowerName = file.name.toLowerCase();
+      const format = lowerName.endsWith('.epub') ? 'EPUB' : 'PDF';
+      const contentType = file.type || (format === 'EPUB' ? 'application/epub+zip' : 'application/pdf');
+      const presigned = await catalogApi.getEbookUploadUrl(skuId, file.name, contentType);
+      await catalogApi.uploadBinaryToPresignedUrl(presigned.uploadUrl, file, contentType, (pct) => {
         setUploadProgress((prev) => ({ ...prev, ebook: pct }));
       });
-      alert('Arquivo do E-book enviado com sucesso para o MinIO/S3!');
+      await catalogApi.registerSkuEbook(skuId, {
+        fileS3Key: presigned.s3Key,
+        fileFormat: format,
+        fileSizeBytes: file.size,
+        drmEnabled: false,
+      });
+      await refreshProductInState(productId);
+      alert('Arquivo de E-book vinculado ao SKU com sucesso!');
     } catch {
-      alert('Falha no upload do e-book.');
+      alert('Falha no upload ou vínculo do e-book.');
     } finally {
       setUploadingField(null);
+    }
+  };
+
+  const handleDownloadEbook = async (skuId: string, s3Key?: string) => {
+    try {
+      const url = await catalogApi.getEbookDownloadUrl(skuId, s3Key);
+      window.open(url, '_blank', 'noopener,noreferrer');
+    } catch {
+      alert('Não foi possível gerar o link seguro de download do e-book.');
     }
   };
 
@@ -417,7 +479,16 @@ export default function CatalogPage() {
           (s.isbn || '').includes(searchQuery)
       );
     const matchesCategory = selectedCategoryFilter ? p.categoryId === selectedCategoryFilter : true;
-    return matchesSearch && matchesCategory;
+    const hasCover = Boolean(resolveProductCover(p));
+    const hasEbook = (p.skus || []).some((s) => Boolean(s.ebookMetadata) || Boolean(s.isEbook));
+    const hasAttachments = (p.skus || []).some((s) => (s.attachments?.length || 0) > 0);
+    const matchesMedia =
+      mediaFilter === 'ALL' ||
+      (mediaFilter === 'ACTIVE' && p.active) ||
+      (mediaFilter === 'WITH_EBOOK' && hasEbook) ||
+      (mediaFilter === 'WITH_ATTACHMENTS' && hasAttachments) ||
+      (mediaFilter === 'WITHOUT_COVER' && !hasCover);
+    return matchesSearch && matchesCategory && matchesMedia;
   });
 
   return (
@@ -475,6 +546,21 @@ export default function CatalogPage() {
               className="pl-9"
             />
           </div>
+          <select
+            value={mediaFilter}
+            onChange={(e) =>
+              setMediaFilter(
+                e.target.value as 'ALL' | 'ACTIVE' | 'WITH_EBOOK' | 'WITH_ATTACHMENTS' | 'WITHOUT_COVER'
+              )
+            }
+            className="flex h-10 rounded-md border border-input bg-card px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring sm:w-52"
+          >
+            <option value="ALL">Todos ({products.length})</option>
+            <option value="ACTIVE">Publicados / Ativos</option>
+            <option value="WITH_EBOOK">Com E-book (PDF/EPUB)</option>
+            <option value="WITH_ATTACHMENTS">Com Anexos / Prévias PDF</option>
+            <option value="WITHOUT_COVER">Sem Capa</option>
+          </select>
           <select
             value={selectedCategoryFilter}
             onChange={(e) => setSelectedCategoryFilter(e.target.value)}
@@ -547,12 +633,45 @@ export default function CatalogPage() {
                     const skus = prod.skus || [];
                     const minPrice = skus.length ? Math.min(...skus.map((s) => s.price)) : 0;
                     const maxPrice = skus.length ? Math.max(...skus.map((s) => s.price)) : 0;
+                    const coverUrl = resolveProductCover(prod);
 
                     return (
                       <tr key={prod.id} className="hover:bg-muted/30 transition-colors">
                         <td className="px-6 py-4">
-                          <div className="font-semibold text-foreground">{prod.title}</div>
-                          <div className="text-xs text-muted-foreground font-mono">/{prod.slug}</div>
+                          <div className="flex items-start gap-3">
+                            {coverUrl ? (
+                              <a
+                                href={coverUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="shrink-0 block w-11 h-14 rounded border border-border overflow-hidden bg-muted hover:opacity-90"
+                                title="Abrir capa em tamanho original"
+                              >
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img
+                                  src={coverUrl}
+                                  alt={prod.title}
+                                  className="w-full h-full object-cover"
+                                  loading="lazy"
+                                />
+                              </a>
+                            ) : (
+                              <div className="shrink-0 w-11 h-14 rounded border border-dashed border-border bg-muted/50 flex items-center justify-center text-muted-foreground">
+                                <BookOpen className="w-4 h-4 opacity-50" />
+                              </div>
+                            )}
+                            <div className="min-w-0">
+                              <div className="font-semibold text-foreground flex items-center gap-2 flex-wrap">
+                                <span>{prod.title}</span>
+                                {!prod.active && (
+                                  <Badge variant="outline" className="text-[10px] py-0 px-1.5 text-amber-600 border-amber-500/40">
+                                    Privado
+                                  </Badge>
+                                )}
+                              </div>
+                              <div className="text-xs text-muted-foreground font-mono">/{prod.slug}</div>
+                            </div>
+                          </div>
                         </td>
                         <td className="px-6 py-4 text-xs">
                           <div className="text-foreground font-medium">{categoryLabel}</div>
@@ -561,24 +680,59 @@ export default function CatalogPage() {
                         <td className="px-6 py-4">
                           <div className="flex flex-wrap gap-1.5">
                             {skus.map((sku) => {
-                              const stockQty =
-                                (sku as unknown as { availableStock?: number }).availableStock ??
-                                sku.stockQuantity ??
-                                0;
+                              const stockQty = sku.availableStock ?? sku.stockQuantity ?? 0;
+                              const ebook = sku.ebookMetadata;
+                              const atts = sku.attachments || [];
                               return (
-                                <div
-                                  key={sku.id}
-                                  className="inline-flex items-center gap-1.5 bg-muted px-2.5 py-1 rounded text-xs border border-border"
-                                >
-                                  <span className="font-mono font-medium text-primary">
-                                    {sku.skuCode}
-                                  </span>
-                                  <Badge variant="secondary" className="text-[10px] py-0 px-1">
-                                    {sku.bindingType}
-                                  </Badge>
-                                  <span className="text-muted-foreground text-[11px]">
-                                    Estoque: <strong>{stockQty}</strong>
-                                  </span>
+                                <div key={sku.id} className="flex flex-wrap items-center gap-1.5">
+                                  <div className="inline-flex items-center gap-1.5 bg-muted px-2.5 py-1 rounded text-xs border border-border">
+                                    <span className="font-mono font-medium text-primary">
+                                      {sku.skuCode}
+                                    </span>
+                                    <Badge variant="secondary" className="text-[10px] py-0 px-1">
+                                      {sku.bindingType}
+                                    </Badge>
+                                    <span className="text-muted-foreground text-[11px]">
+                                      Estoque: <strong>{stockQty}</strong>
+                                    </span>
+                                  </div>
+                                  {ebook && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDownloadEbook(sku.id)}
+                                      className="inline-flex items-center gap-1 bg-purple-500/10 hover:bg-purple-500/20 text-purple-700 dark:text-purple-300 border border-purple-500/30 px-2 py-1 rounded text-[11px] font-medium"
+                                      title={`Baixar e-book: ${ebook.fileName || ebook.fileFormat}`}
+                                    >
+                                      <Download className="w-3 h-3" />
+                                      {ebook.fileFormat} {formatBytes(ebook.fileSizeBytes)}
+                                    </button>
+                                  )}
+                                  {atts.map((att, attIdx) =>
+                                    att.kind === 'PREVIEW_PDF' && att.url ? (
+                                      <a
+                                        key={attIdx}
+                                        href={att.url}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="inline-flex items-center gap-1 bg-blue-500/10 hover:bg-blue-500/20 text-blue-700 dark:text-blue-300 border border-blue-500/30 px-2 py-1 rounded text-[11px] font-medium"
+                                        title={att.fileName}
+                                      >
+                                        <Paperclip className="w-3 h-3" />
+                                        {att.label}
+                                      </a>
+                                    ) : att.s3Key ? (
+                                      <button
+                                        key={attIdx}
+                                        type="button"
+                                        onClick={() => handleDownloadEbook(sku.id, att.s3Key)}
+                                        className="inline-flex items-center gap-1 bg-slate-500/10 hover:bg-slate-500/20 text-foreground border border-border px-2 py-1 rounded text-[11px]"
+                                        title={`Baixar complemento: ${att.fileName}`}
+                                      >
+                                        <Paperclip className="w-3 h-3" />
+                                        {att.fileName}
+                                      </button>
+                                    ) : null
+                                  )}
                                 </div>
                               );
                             })}
@@ -754,11 +908,13 @@ export default function CatalogPage() {
                         <span className="font-semibold text-foreground">
                           {formatCurrencyBRL(sku.price || 0)}
                         </span>
-                        <span className="text-muted-foreground">Qtd: {sku.stockQuantity}</span>
+                        <span className="text-muted-foreground">
+                          Qtd: {sku.availableStock ?? sku.stockQuantity ?? 0}
+                        </span>
                       </div>
                       <div className="flex items-center gap-2">
                         {/* Upload Presigned URL S3 */}
-                        {editingProduct && (
+                        {editingProduct && sku.id && !String(sku.id).startsWith('temp-') && (
                           <div className="flex items-center gap-1">
                             <label className="cursor-pointer inline-flex items-center gap-1 bg-card hover:bg-muted border border-border px-2 py-1 rounded text-[11px] text-foreground">
                               <ImageIcon className="w-3.5 h-3.5 text-blue-500" />
@@ -769,28 +925,31 @@ export default function CatalogPage() {
                                 className="hidden"
                                 onChange={(e) => {
                                   if (e.target.files?.[0]) {
-                                    handleUploadCover(editingProduct.id, e.target.files[0]);
+                                    handleUploadCover(
+                                      editingProduct.id,
+                                      e.target.files[0],
+                                      sku.id,
+                                      !(editingProduct.images && editingProduct.images.length > 0)
+                                    );
                                   }
                                 }}
                               />
                             </label>
 
-                            {sku.bindingType === 'EBOOK' && (
-                              <label className="cursor-pointer inline-flex items-center gap-1 bg-card hover:bg-muted border border-border px-2 py-1 rounded text-[11px] text-foreground">
-                                <FileText className="w-3.5 h-3.5 text-purple-500" />
-                                EPUB/PDF
-                                <input
-                                  type="file"
-                                  accept=".epub,.pdf"
-                                  className="hidden"
-                                  onChange={(e) => {
-                                    if (e.target.files?.[0]) {
-                                      handleUploadEbook(editingProduct.id, e.target.files[0]);
-                                    }
-                                  }}
-                                />
-                              </label>
-                            )}
+                            <label className="cursor-pointer inline-flex items-center gap-1 bg-card hover:bg-muted border border-border px-2 py-1 rounded text-[11px] text-foreground">
+                              <FileText className="w-3.5 h-3.5 text-purple-500" />
+                              EPUB/PDF
+                              <input
+                                type="file"
+                                accept=".epub,.pdf"
+                                className="hidden"
+                                onChange={(e) => {
+                                  if (e.target.files?.[0] && sku.id) {
+                                    handleUploadEbook(editingProduct.id, sku.id, e.target.files[0]);
+                                  }
+                                }}
+                              />
+                            </label>
                           </div>
                         )}
                         <Button
@@ -929,6 +1088,182 @@ export default function CatalogPage() {
                   </div>
                 </div>
               </div>
+
+              {/* Seção 3: Mídias, Capas, E-books e Anexos Vinculados */}
+              {editingProduct && (
+                <div className="space-y-4 border-t border-border pt-6">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <h3 className="text-sm font-semibold text-primary uppercase tracking-wider">
+                      3. Mídias, Capas, E-books e Anexos Vinculados
+                    </h3>
+                    <label className="cursor-pointer inline-flex items-center gap-1.5 bg-primary/10 hover:bg-primary/20 text-primary border border-primary/30 px-3 py-1.5 rounded-md text-xs font-medium">
+                      <ImageIcon className="w-3.5 h-3.5" />
+                      Enviar Nova Capa / Imagem
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) => {
+                          if (e.target.files?.[0]) {
+                            handleUploadCover(
+                              editingProduct.id,
+                              e.target.files[0],
+                              editingProduct.skus?.[0]?.id,
+                              !(editingProduct.images && editingProduct.images.length > 0)
+                            );
+                          }
+                        }}
+                      />
+                    </label>
+                  </div>
+
+                  {/* Imagens de Capa & Galeria */}
+                  <div className="space-y-2">
+                    <Label className="text-xs text-muted-foreground">
+                      Capas e Galeria ({editingProduct.images?.length || 0})
+                    </Label>
+                    {editingProduct.images && editingProduct.images.length > 0 ? (
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                        {editingProduct.images.map((img) => (
+                          <div
+                            key={img.id}
+                            className="border border-border rounded-lg p-2 bg-muted/20 flex flex-col gap-2 text-xs"
+                          >
+                            <div className="h-28 bg-white dark:bg-zinc-900 rounded overflow-hidden flex items-center justify-center">
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img
+                                src={img.imageUrl}
+                                alt={editingProduct.title}
+                                className="w-full h-full object-contain"
+                              />
+                            </div>
+                            <div className="flex items-center justify-between gap-1">
+                              {img.primary ? (
+                                <Badge variant="secondary" className="text-[10px] py-0 px-1.5">
+                                  Capa Principal
+                                </Badge>
+                              ) : (
+                                <span className="text-[10px] text-muted-foreground">
+                                  Galeria #{img.displayOrder}
+                                </span>
+                              )}
+                              <div className="flex items-center gap-1">
+                                <a
+                                  href={img.imageUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="text-primary hover:underline p-1"
+                                  title="Abrir imagem"
+                                >
+                                  <ExternalLink className="w-3.5 h-3.5" />
+                                </a>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteImage(editingProduct.id, img.id)}
+                                  className="text-destructive hover:bg-destructive/10 p-1 rounded"
+                                  title="Remover imagem"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-xs text-muted-foreground italic">
+                        Nenhuma imagem vinculada a este livro ainda.
+                      </p>
+                    )}
+                  </div>
+
+                  {/* E-books e Anexos PDF por SKU */}
+                  <div className="space-y-3">
+                    {editingProduct.skus.map((sku) => (
+                      <div
+                        key={sku.id}
+                        className="p-3 rounded-lg border border-border bg-muted/20 space-y-2 text-xs"
+                      >
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono font-semibold text-primary">{sku.skuCode}</span>
+                            {sku.ebookMetadata ? (
+                              <Badge variant="secondary" className="text-[10px]">
+                                {sku.ebookMetadata.fileFormat} • {formatBytes(sku.ebookMetadata.fileSizeBytes)}
+                              </Badge>
+                            ) : (
+                              <span className="text-muted-foreground">Sem arquivo de e-book</span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-2">
+                            {sku.ebookMetadata && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                className="h-7 text-xs"
+                                onClick={() => handleDownloadEbook(sku.id)}
+                              >
+                                <Download className="w-3.5 h-3.5 mr-1 text-purple-500" />
+                                Baixar E-book
+                              </Button>
+                            )}
+                            <label className="cursor-pointer inline-flex items-center gap-1 bg-card hover:bg-muted border border-border px-2.5 py-1 rounded text-xs font-medium">
+                              <FileText className="w-3.5 h-3.5 text-purple-500" />
+                              {sku.ebookMetadata ? 'Substituir E-book' : 'Enviar E-book (PDF/EPUB)'}
+                              <input
+                                type="file"
+                                accept=".pdf,.epub"
+                                className="hidden"
+                                onChange={(e) => {
+                                  if (e.target.files?.[0]) {
+                                    handleUploadEbook(editingProduct.id, sku.id, e.target.files[0]);
+                                  }
+                                }}
+                              />
+                            </label>
+                          </div>
+                        </div>
+
+                        {sku.ebookMetadata?.fileName && (
+                          <div className="text-[11px] text-muted-foreground font-mono truncate">
+                            Arquivo principal: {sku.ebookMetadata.fileName}
+                          </div>
+                        )}
+
+                        {sku.attachments && sku.attachments.length > 0 && (
+                          <div className="pt-1 border-t border-border/60 flex flex-wrap gap-2">
+                            {sku.attachments.map((att, attIdx) =>
+                              att.kind === 'PREVIEW_PDF' && att.url ? (
+                                <a
+                                  key={attIdx}
+                                  href={att.url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 bg-blue-500/10 hover:bg-blue-500/20 text-blue-700 dark:text-blue-300 border border-blue-500/30 px-2.5 py-1 rounded text-[11px]"
+                                >
+                                  <Paperclip className="w-3 h-3" />
+                                  Abrir {att.label}: {att.fileName}
+                                </a>
+                              ) : att.s3Key ? (
+                                <button
+                                  key={attIdx}
+                                  type="button"
+                                  onClick={() => handleDownloadEbook(sku.id, att.s3Key)}
+                                  className="inline-flex items-center gap-1 bg-card hover:bg-muted border border-border px-2.5 py-1 rounded text-[11px]"
+                                >
+                                  <Download className="w-3 h-3 text-purple-500" />
+                                  Baixar anexo: {att.fileName}
+                                </button>
+                              ) : null
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               <div className="flex justify-end gap-3 pt-4 border-t border-border">
                 <Button type="button" variant="outline" onClick={() => setIsProductModalOpen(false)}>

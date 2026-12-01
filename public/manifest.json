@@ -1,0 +1,10 @@
+{
+  "name": "Ecossistema Livraria PDV",
+  "short_name": "Livraria PDV",
+  "description": "PDV Mobile Offline-First para Livrarias, Balcão e Feiras",
+  "start_url": "/pdv",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#2563eb",
+  "orientation": "any"
+}

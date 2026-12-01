@@ -5,6 +5,7 @@ import { Providers } from '@/components/providers';
 export const metadata: Metadata = {
   title: 'Ecossistema Livraria Multi-Tenant',
   description: 'Plataforma de E-Commerce, PDV Offline-First e Gestão para Livrarias',
+  manifest: '/manifest.json',
 };
 
 export default function RootLayout({

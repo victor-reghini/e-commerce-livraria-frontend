@@ -1,13 +1,17 @@
 import Dexie, { type EntityTable } from 'dexie';
+import type { PaymentMethod } from '@/types/pos';
 
 export interface LocalCatalogItem {
-  id: string; // skuId or id
+  id: string; // skuId
+  companyId?: string;
   productId: string;
   title: string;
   sku: string;
   ean?: string;
   isbn?: string;
   price: number;
+  catalogPrice?: number;
+  isEventPrice?: boolean;
   stock: number;
   coverUrl?: string;
   updatedAt: string;
@@ -31,6 +35,10 @@ export interface LocalOfflineSale {
   companyId: string;
   shiftId: string;
   operatorId: string;
+  saleNumber?: string;
+  customerName?: string;
+  customerCpfCnpj?: string;
+  discount?: number;
   createdAt: string;
   items: Array<{
     skuId: string;
@@ -41,13 +49,14 @@ export interface LocalOfflineSale {
     totalPrice: number;
   }>;
   payments: Array<{
-    method: 'CASH' | 'CREDIT_CARD' | 'DEBIT_CARD' | 'PIX';
+    method: PaymentMethod;
     amount: number;
   }>;
   totalAmount: number;
   changeAmount?: number;
   synced: boolean;
   syncedAt?: string;
+  syncError?: string;
 }
 
 export interface LocalSyncQueueItem {
@@ -93,8 +102,14 @@ class PdvDatabase extends Dexie {
       syncQueue: '++id, type, status, createdAt',
       eventPrices: 'id, companyId, skuId, updatedAt',
     });
+    this.version(3).stores({
+      catalog: 'id, companyId, sku, ean, isbn, title, updatedAt',
+      cashShifts: 'id, companyId, operatorId, status, openedAt',
+      offlineSales: 'id, clientUuid, companyId, shiftId, synced, createdAt',
+      syncQueue: '++id, type, status, createdAt',
+      eventPrices: 'id, companyId, skuId, updatedAt',
+    });
   }
 }
 
 export const pdvDb = new PdvDatabase();
-

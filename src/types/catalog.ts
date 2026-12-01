@@ -25,29 +25,70 @@ export interface Publisher {
   createdAt?: string;
 }
 
-export type BindingType = 'BROCHURA' | 'CAPA_DURA' | 'ESPIRAL' | 'EBOOK' | 'OUTRO';
+export type BindingType = 'BROCHURA' | 'CAPA_DURA' | 'ESPIRAL' | 'DIGITAL_EBOOK' | 'EBOOK' | 'OUTRO';
 
 export interface SkuDimensions {
-  heightMm: number;
-  widthMm: number;
-  lengthMm: number;
+  heightMm?: number;
+  widthMm?: number;
+  lengthMm?: number;
+  height?: number;
+  width?: number;
+  depth?: number;
+}
+
+export interface ProductImage {
+  id: string;
+  skuId?: string;
+  imageUrl: string;
+  s3Key?: string;
+  primary: boolean;
+  displayOrder: number;
+}
+
+export interface EbookMetadata {
+  id: string;
+  fileS3Key: string;
+  fileFormat: string;
+  fileSizeBytes: number;
+  drmEnabled: boolean;
+  fileName?: string;
+}
+
+export interface ProductAttachment {
+  label: string;
+  kind: 'PREVIEW_PDF' | 'EBOOK_COMPLEMENT';
+  url?: string;
+  s3Key?: string;
+  fileName: string;
 }
 
 export interface Sku {
   id: string;
   productId: string;
   skuCode: string;
+  barcode?: string;
   ean13?: string;
   isbn: string;
   bindingType: BindingType;
+  editionYear?: number;
+  volume?: string;
+  pages?: number;
+  catalogingSheetText?: string;
   price: number;
+  promotionalPrice?: number;
   costPrice: number;
   weightGrams: number;
   dimensions?: SkuDimensions;
-  stockQuantity: number;
+  stockQuantity?: number;
+  availableStock?: number;
   coverUrl?: string;
+  images?: ProductImage[];
+  ebookMetadata?: EbookMetadata | null;
+  attachments?: ProductAttachment[];
   ebookUrl?: string;
-  isKit: boolean;
+  isKit?: boolean;
+  isBundle?: boolean;
+  isEbook?: boolean;
   active: boolean;
   createdAt?: string;
   updatedAt?: string;
@@ -56,15 +97,20 @@ export interface Sku {
 export interface Product {
   id: string;
   title: string;
+  subtitle?: string;
   slug: string;
   synopsis?: string;
   categoryId?: string;
+  categoryName?: string;
   category?: Category;
-  authorIds: string[];
-  authors?: Author[];
+  authorIds?: string[];
+  authors?: Array<Author & { authorId?: string; authorName?: string; role?: string }>;
   publisherId?: string;
+  publisherName?: string;
   publisher?: Publisher;
   skus: Sku[];
+  coverUrl?: string;
+  images?: ProductImage[];
   active: boolean;
   createdAt?: string;
   updatedAt?: string;
@@ -123,7 +169,6 @@ export interface ImportSpreadsheetResult {
 
 export interface PresignedUrlResponse {
   uploadUrl: string;
-  fileKey: string;
-  publicUrl: string;
+  s3Key: string;
   expiresInSeconds: number;
 }

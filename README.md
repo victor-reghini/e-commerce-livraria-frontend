@@ -112,19 +112,19 @@ src/
 
 ---
 
-### [ ] Sprint 4: PDV Mobile PWA — Offline-First e Venda Balcão/Feira
-- [ ] **Suporte PWA & Rotina de Sincronização Delta**:
+### [x] Sprint 4: PDV Mobile PWA — Offline-First e Venda Balcão/Feira
+- [x] **Suporte PWA & Rotina de Sincronização Delta**:
   - Configuração de Service Worker, web manifest e sincronização delta do catálogo (`GET /api/v1/pos/sync/catalog?companyId={id}&updatedSince={ts}`).
-- [ ] **Controle de Turno de Caixa**:
+- [x] **Controle de Turno de Caixa**:
   - Abertura de caixa informando fundo de troco (`POST /api/v1/pos/shifts/open`).
   - Ações de Suprimento e Sangria (validação impedindo sangria maior que o saldo em gaveta).
   - Fechamento Cego de Turno com apuração de divergência/quebra (`POST /api/v1/pos/shifts/{id}/close`).
-- [ ] **Frente de Caixa (Terminal PDV)**:
+- [x] **Frente de Caixa (Terminal PDV)**:
   - Bipagem ultra-rápida via câmera integrada (`@zxing/library`) e leitor laser USB com atalhos (`F2: busca`, `F4: pagamento`, `ESC: cancelar`).
   - Pagamentos múltiplos combinados (Dinheiro com cálculo de troco, Cartão TEF/POS, PIX com QR Code dinâmico).
   - Baixa de estoque e emissão de NFC-e instantânea (`POST /api/v1/pos/sales`).
   - Emissão e impressão do cupom térmico ESC/POS (`GET /api/v1/pos/sales/{id}/receipt`).
-- [ ] **Fila de Vendas Offline & Idempotência**:
+- [x] **Fila de Vendas Offline & Idempotência**:
   - Vendas salvas com `client_uuid` (UUID v4) local no Dexie.js.
   - Processador em background disparando `POST /api/v1/pos/sync/offline-sales` com garantia anti-duplicidade.
 

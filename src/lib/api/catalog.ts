@@ -2,6 +2,8 @@ import axios from 'axios';
 import { apiClient } from './client';
 import type {
   Product,
+  ProductImage,
+  EbookMetadata,
   Sku,
   KitVirtualStock,
   FiscalDecomposition,
@@ -15,6 +17,7 @@ export const catalogApi = {
     search?: string;
     query?: string;
     categoryId?: string;
+    active?: boolean;
     page?: number;
     size?: number;
   }): Promise<Product[]> {
@@ -22,6 +25,7 @@ export const catalogApi = {
       params: {
         query: params?.query ?? params?.search ?? '',
         ...(params?.categoryId ? { categoryId: params.categoryId } : {}),
+        ...(params?.active !== undefined ? { active: params.active } : {}),
         ...(params?.page !== undefined ? { page: params.page } : {}),
         size: params?.size ?? 500,
       },
@@ -71,27 +75,63 @@ export const catalogApi = {
     await apiClient.delete(`/api/v1/products/skus/${skuId}`);
   },
 
-  // --- Presigned URLs para S3/MinIO ---
+  // --- Presigned URLs e Registro de Mídias/E-books no S3/MinIO ---
   async getCoverUploadUrl(
     productId: string,
-    filename: string,
+    fileName: string,
     contentType = 'image/jpeg'
   ): Promise<PresignedUrlResponse> {
     const response = await apiClient.post<PresignedUrlResponse>(
       `/api/v1/products/${productId}/upload-cover-url`,
-      { filename, contentType }
+      null,
+      { params: { fileName, contentType } }
     );
     return response.data;
   },
 
-  async getEbookUploadUrl(
+  async registerProductImage(
     productId: string,
-    filename: string,
+    payload: { skuId?: string; s3Key: string; imageUrl?: string; primary?: boolean }
+  ): Promise<ProductImage> {
+    const response = await apiClient.post<ProductImage>(
+      `/api/v1/products/${productId}/images`,
+      payload
+    );
+    return response.data;
+  },
+
+  async deleteProductImage(productId: string, imageId: string): Promise<void> {
+    await apiClient.delete(`/api/v1/products/${productId}/images/${imageId}`);
+  },
+
+  async getEbookUploadUrl(
+    skuId: string,
+    fileName: string,
     contentType = 'application/epub+zip'
   ): Promise<PresignedUrlResponse> {
     const response = await apiClient.post<PresignedUrlResponse>(
-      `/api/v1/products/${productId}/upload-ebook-url`,
-      { filename, contentType }
+      `/api/v1/products/skus/${skuId}/upload-ebook-url`,
+      null,
+      { params: { fileName, contentType } }
+    );
+    return response.data;
+  },
+
+  async registerSkuEbook(
+    skuId: string,
+    payload: { fileS3Key: string; fileFormat: string; fileSizeBytes: number; drmEnabled?: boolean }
+  ): Promise<EbookMetadata> {
+    const response = await apiClient.post<EbookMetadata>(
+      `/api/v1/products/skus/${skuId}/ebook`,
+      payload
+    );
+    return response.data;
+  },
+
+  async getEbookDownloadUrl(skuId: string, s3Key?: string): Promise<string> {
+    const response = await apiClient.get<string>(
+      `/api/v1/products/skus/${skuId}/download-ebook-url`,
+      { params: s3Key ? { s3Key } : {} }
     );
     return response.data;
   },

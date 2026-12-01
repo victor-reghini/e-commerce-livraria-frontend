@@ -9,14 +9,6 @@ e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Não Lançado] - Sprints Planejadas
 
-### [Sprint 4] - PDV Mobile PWA Offline-First & Venda Balcão
-- **Adicionado**: Suporte a PWA com Service Worker e rotina de sincronização delta do catálogo.
-- **Adicionado**: Controle de turno de caixa: abertura com fundo de troco, suprimento, sangria e fechamento cego.
-- **Adicionado**: Frente de caixa com bipagem por câmera (`@zxing/library`) e atalhos de teclado para leitor laser USB.
-- **Adicionado**: Pagamento split (Dinheiro com troco, Cartão TEF/POS e PIX com QR Code dinâmico).
-- **Adicionado**: Fila de vendas offline com `client_uuid` para garantia de idempotência no backend.
-- **Adicionado**: Geração e impressão de cupons térmicos ESC/POS e Danfe NFC-e.
-
 ### [Sprint 5] - Loja Pública E-Commerce Headless SSR & Checkout
 - **Adicionado**: Vitrine pública em Server-Side Rendering (SSR) otimizada para SEO.
 - **Adicionado**: Busca facetada com autocomplete em tempo real.
@@ -31,6 +23,20 @@ e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 - **Adicionado**: Cancelamento homologado perante a SEFAZ com justificativa legal mínima de 15 caracteres.
 - **Adicionado**: Trilha de auditoria imutável com mascaramento de dados sensíveis (LGPD e PCI-DSS).
 - **Adicionado**: Dashboard de observabilidade e métricas de saúde das Virtual Threads do Java 21 Loom.
+
+---
+
+## [1.3.0-sprint4] - 2026-12-01
+
+### Adicionado
+- **PDV Mobile PWA Offline-First (`/pdv`)**:
+  - Manifesto PWA (`public/manifest.json`) e Service Worker seguro para produção (`public/sw.js`).
+  - Contratos e cliente REST (`src/types/pos.ts`, `src/lib/api/pos.ts`) alinhados ao `/api/v1/pos/*` e Dexie v3 (`src/lib/db/index.ts`) com preços por evento, fila offline e idempotência por `clientUuid`.
+  - **Frente de Caixa (`PdvTerminalTab`)**: busca rápida, leitura óptica via câmera (`CameraBarcodeScanner` com `@zxing/library`) e leitor USB, atalhos `F2` / `F4` / `ESC`, preços exclusivos de evento, múltiplas formas de pagamento com cálculo de troco, fallback offline automático e cupom térmico 80mm (`src/lib/utils/thermalReceiptPrint.ts`).
+  - **Controle de Turno (`PdvShiftTab`)**: abertura com fundo de troco, suprimento, sangria com trava de saldo, fechamento cego de gaveta e histórico de vendas/reimpressão.
+  - **Sincronização Offline (`PdvSyncTab`)**: sincronização delta do catálogo por unidade (`syncCatalog`), envio automático ao reconectar e disparo manual via `/api/v1/pos/sync/offline-sales`.
+- **Ciclo Completo de Eventos em 4 Estágios (`/admin/events` e `/api/v1/fair-events`)**:
+  - Fluxo `PREPARACAO` → `ATIVO` → `FECHAMENTO` → `FINALIZADO` com gestão de produtos/preços/estoque, vendas, extravios, conferência financeira e relatório imprimível A4 paisagem (`src/lib/utils/eventReportPrint.ts`).
 
 ---
 
