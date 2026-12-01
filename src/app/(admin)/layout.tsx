@@ -51,24 +51,32 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   useEffect(() => {
-    // Carrega filiais para o seletor de filial
-    authApi
-      .getCompanies()
-      .then((data) => {
-        const list = Array.isArray(data)
-          ? data
-          : (data as unknown as { content?: Branch[] })?.content || [];
-        setBranches(list);
-        if (list.length > 0 && !activeBranchId) {
-          setActiveBranchId(list[0].id);
-        }
-      })
-      .catch(() => {
-        // Fallback filial default
-        if (!activeBranchId) {
-          setActiveBranchId('filial-matriz-01');
-        }
-      });
+    const loadBranches = () => {
+      authApi
+        .getCompanies()
+        .then((data) => {
+          const list = Array.isArray(data)
+            ? data
+            : (data as unknown as { content?: Branch[] })?.content || [];
+          const activeList = list.filter((b) => b.active !== false);
+          setBranches(activeList);
+          if (
+            activeList.length > 0 &&
+            (!activeBranchId || !activeList.some((b) => b.id === activeBranchId))
+          ) {
+            setActiveBranchId(activeList[0].id);
+          }
+        })
+        .catch(() => {
+          if (!activeBranchId) {
+            setActiveBranchId('filial-matriz-01');
+          }
+        });
+    };
+
+    loadBranches();
+    window.addEventListener('companies-updated', loadBranches);
+    return () => window.removeEventListener('companies-updated', loadBranches);
   }, [activeBranchId, setActiveBranchId]);
 
   return (
@@ -191,7 +199,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                   {branches.length > 0 ? (
                     branches.map((b) => (
                       <option key={b.id} value={b.id} className="bg-card text-foreground">
-                        {b.name} {b.isHeadquarters ? '(Matriz)' : ''}
+                        {b.name} {(b.headquarters ?? b.isHeadquarters) ? '(Matriz)' : ''}
                       </option>
                     ))
                   ) : (

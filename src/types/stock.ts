@@ -1,145 +1,214 @@
-export type CompanyType = 'STORE' | 'WAREHOUSE' | 'EVENT_STAND' | 'HEADQUARTERS';
+export type TaxRegime = 'SIMPLES_NACIONAL' | 'LUCRO_PRESUMIDO' | 'LUCRO_REAL' | 'MEI';
+
+export interface CompanyAddress {
+  street?: string;
+  number?: string;
+  complement?: string;
+  neighborhood?: string;
+  city?: string;
+  state?: string;
+  zipCode?: string;
+}
 
 export interface Company {
   id: string;
   tenantId: string;
+  code: string;
   name: string;
   tradeName?: string;
-  cnpj: string;
-  ie?: string;
-  type: CompanyType;
-  isHeadquarters: boolean;
-  address?: string;
+  cnpj?: string;
+  stateRegistration?: string;
+  municipalRegistration?: string;
+  taxRegime?: TaxRegime;
+  headquarters: boolean;
   active: boolean;
+  address?: CompanyAddress;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
-export type TransferStatus =
-  | 'DRAFT'
-  | 'RESERVED'
-  | 'DISPATCHED'
-  | 'RECEIVED'
-  | 'DIVERGENT'
-  | 'CANCELLED';
+export interface CreateCompanyRequest {
+  code: string;
+  name: string;
+  tradeName?: string;
+  cnpj?: string;
+  stateRegistration?: string;
+  municipalRegistration?: string;
+  taxRegime?: TaxRegime;
+  headquarters?: boolean;
+  address?: CompanyAddress;
+}
 
-export interface TransferItem {
+export type UpdateCompanyRequest = Omit<CreateCompanyRequest, 'code'>;
+
+export type TransferStatus =
+  | 'CRIADO'
+  | 'RESERVADO'
+  | 'EM_TRANSITO'
+  | 'RECEBIDO'
+  | 'CANCELADO'
+  | 'DIVERGENCIA';
+
+export type TransferType =
+  | 'REMESSA_EVENTO'
+  | 'RETORNO_EVENTO'
+  | 'TRANSFERENCIA_ENTRE_FILIAIS'
+  | 'AJUSTE';
+
+export interface StockTransferItem {
+  id: string;
   skuId: string;
   skuCode: string;
   title: string;
-  isbn?: string;
-  requestedQuantity: number;
-  dispatchedQuantity?: number;
-  receivedQuantity?: number;
-  divergence?: number;
+  quantityRequested: number;
+  quantityDispatched: number;
+  quantityReceived: number;
+  divergence: number;
+  unitCost?: number;
+  unitPrice?: number;
 }
 
 export interface StockTransfer {
   id: string;
-  code: string;
+  tenantId: string;
+  transferNumber: string;
   originCompanyId: string;
   originCompanyName?: string;
   destinationCompanyId: string;
   destinationCompanyName?: string;
   status: TransferStatus;
-  items: TransferItem[];
-  createdAt: string;
+  transferType: TransferType;
+  notes?: string;
+  items: StockTransferItem[];
+  totalItems: number;
+  totalValue: number;
   dispatchedAt?: string;
   receivedAt?: string;
+  createdBy?: string;
+  receivedBy?: string;
+  createdAt: string;
+}
+
+export interface CreateTransferRequest {
+  originCompanyId: string;
+  destinationCompanyId: string;
+  transferType?: TransferType;
   notes?: string;
-}
-
-export interface Romaneio {
-  transferId: string;
-  transferCode: string;
-  originBranch: string;
-  originCnpj: string;
-  destinationBranch: string;
-  destinationCnpj: string;
-  carrierName: string;
-  totalItems: number;
-  totalWeightKg: number;
-  cubageM3: number;
-  fiscalVolumeNumber: string;
   items: Array<{
-    skuCode: string;
-    title: string;
+    skuId: string;
     quantity: number;
-    weightKg: number;
+    unitPrice?: number;
   }>;
-  issuedAt: string;
 }
 
-export type AuditStatus = 'OPEN' | 'SCANNING' | 'RECONCILED' | 'CANCELLED';
+export interface RomaneioItem {
+  skuCode: string;
+  isbn?: string;
+  titulo: string;
+  quantidade: number;
+  pesoUnitarioGramas: number;
+  precoUnitario: number;
+  subtotal: number;
+}
+
+export interface RomaneioDocument {
+  transferNumber: string;
+  emitente: string;
+  destinatario: string;
+  transferType: TransferType;
+  dataEmissao: string;
+  itens: RomaneioItem[];
+  quantidadeTotalLivros: number;
+  pesoTotalGramas: number;
+  valorTotalCarga: number;
+  observacoes?: string;
+}
+
+export type AuditStatus = 'ABERTA' | 'EM_BIPAGEM' | 'FINALIZADA' | 'CONCILIADA';
 
 export interface BlindAuditItem {
+  id: string;
+  skuId: string;
   skuCode: string;
   title: string;
-  expectedQuantity: number;
-  countedQuantity: number;
-  difference: number;
+  quantityScanned: number;
+  quantityExpected: number;
+  divergence: number;
+  lastScannedAt?: string;
 }
 
 export interface BlindAudit {
   id: string;
+  tenantId: string;
   companyId: string;
   companyName?: string;
-  title: string;
+  transferId?: string;
+  code: string;
   status: AuditStatus;
-  totalScannedCount: number;
+  auditorId?: string;
+  notes?: string;
+  items: BlindAuditItem[];
+  totalScanned: number;
+  totalExpected: number;
+  totalDivergence: number;
   createdAt: string;
-  reconciledAt?: string;
-  items?: BlindAuditItem[];
-}
-
-export interface AuditScanResult {
-  auditId: string;
-  barcode: string;
-  skuCode: string;
-  title: string;
-  currentCount: number;
-  isNew: boolean;
+  completedAt?: string;
 }
 
 export type StockMovementType =
-  | 'PURCHASE'
-  | 'SALE'
-  | 'TRANSFER_OUT'
-  | 'TRANSFER_IN'
-  | 'ADJUSTMENT'
-  | 'AUDIT_RECONCILIATION';
+  | 'ENTRADA_AVULSA'
+  | 'SAIDA_AVULSA'
+  | 'SAIDA_TRANSFERENCIA'
+  | 'ENTRADA_TRANSFERENCIA'
+  | 'TRANSFERENCIA_SAIDA'
+  | 'TRANSFERENCIA_ENTRADA'
+  | 'VENDA_PDV'
+  | 'VENDA_ECOMMERCE'
+  | 'AJUSTE_CONFERENCIA_CEGA'
+  | 'AJUSTE_AUDITORIA'
+  | 'RESERVA'
+  | 'CANCELAMENTO_RESERVA'
+  | 'LIBERACAO_RESERVA';
 
 export interface StockMovement {
   id: string;
+  tenantId: string;
   companyId: string;
-  companyName?: string;
+  skuId: string;
+  movementType: StockMovementType;
+  quantityChange: number;
+  balanceAfter: number;
+  referenceId?: string;
+  reason?: string;
+  createdBy?: string;
+  createdAt: string;
+}
+
+export interface TopSellingItem {
   skuId: string;
   skuCode: string;
   title: string;
-  movementType: StockMovementType;
-  quantity: number;
-  balanceBefore: number;
-  balanceAfter: number;
-  referenceId?: string;
-  createdAt: string;
-  userEmail: string;
+  quantitySold: number;
+  revenue: number;
 }
 
-export interface EventDashboardSummary {
+export interface StockAlertItem {
+  skuId: string;
+  skuCode: string;
+  title: string;
+  currentStock: number;
+  minThreshold: number;
+}
+
+export interface EventDashboard {
   companyId: string;
-  standName: string;
-  eventName: string;
+  companyName: string;
+  totalItemsDispatched: number;
+  totalValueDispatched: number;
+  totalItemsSold: number;
   totalRevenue: number;
-  salesCount: number;
-  avgTicket: number;
-  topSellingProducts: Array<{
-    skuCode: string;
-    title: string;
-    quantitySold: number;
-    revenue: number;
-  }>;
-  lowStockAlerts: Array<{
-    skuCode: string;
-    title: string;
-    currentStock: number;
-    minStock: number;
-  }>;
+  currentPhysicalStock: number;
+  activeAlertsCount: number;
+  topSellingItems: TopSellingItem[];
+  lowStockAlerts: StockAlertItem[];
 }

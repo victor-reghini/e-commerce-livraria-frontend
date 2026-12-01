@@ -1,12 +1,14 @@
 import { apiClient } from './client';
 import type {
   Company,
+  CreateCompanyRequest,
+  UpdateCompanyRequest,
   StockTransfer,
-  Romaneio,
+  CreateTransferRequest,
+  RomaneioDocument,
   BlindAudit,
-  AuditScanResult,
   StockMovement,
-  EventDashboardSummary,
+  EventDashboard,
 } from '@/types/stock';
 
 export const stockApi = {
@@ -16,23 +18,36 @@ export const stockApi = {
     return response.data;
   },
 
-  async createCompany(data: Partial<Company>): Promise<Company> {
+  async createCompany(data: CreateCompanyRequest): Promise<Company> {
     const response = await apiClient.post<Company>('/api/v1/companies', data);
     return response.data;
   },
 
-  // --- Transferências & Remessas ---
-  async listTransfers(params?: { status?: string }): Promise<StockTransfer[]> {
-    const response = await apiClient.get<StockTransfer[]>('/api/v1/transfers', { params });
+  async updateCompany(id: string, data: UpdateCompanyRequest): Promise<Company> {
+    const response = await apiClient.put<Company>(`/api/v1/companies/${id}`, data);
     return response.data;
   },
 
-  async createTransfer(data: {
-    originCompanyId: string;
-    destinationCompanyId: string;
-    items: Array<{ skuId: string; requestedQuantity: number }>;
-    notes?: string;
-  }): Promise<StockTransfer> {
+  async toggleCompanyStatus(id: string, active: boolean): Promise<void> {
+    await apiClient.patch(`/api/v1/companies/${id}/status`, null, {
+      params: { active },
+    });
+  },
+
+  // --- Transferências & Remessas ---
+  async listTransfers(companyId?: string): Promise<StockTransfer[]> {
+    const response = await apiClient.get<StockTransfer[]>('/api/v1/transfers', {
+      params: companyId ? { companyId } : {},
+    });
+    return response.data;
+  },
+
+  async getTransferById(id: string): Promise<StockTransfer> {
+    const response = await apiClient.get<StockTransfer>(`/api/v1/transfers/${id}`);
+    return response.data;
+  },
+
+  async createTransfer(data: CreateTransferRequest): Promise<StockTransfer> {
     const response = await apiClient.post<StockTransfer>('/api/v1/transfers', data);
     return response.data;
   },
@@ -42,39 +57,57 @@ export const stockApi = {
     return response.data;
   },
 
-  async getRomaneio(transferId: string): Promise<Romaneio> {
-    const response = await apiClient.get<Romaneio>(`/api/v1/transfers/${transferId}/romaneio`);
+  async getRomaneio(id: string): Promise<RomaneioDocument> {
+    const response = await apiClient.get<RomaneioDocument>(`/api/v1/transfers/${id}/romaneio`);
     return response.data;
   },
 
   async receiveTransfer(
     id: string,
-    receivedItems: Array<{ skuId: string; receivedQuantity: number }>
+    receivedQuantities: Record<string, number>
   ): Promise<StockTransfer> {
     const response = await apiClient.post<StockTransfer>(`/api/v1/transfers/${id}/receive`, {
-      items: receivedItems,
+      receivedQuantities,
     });
     return response.data;
   },
 
   // --- Conferência Cega Pós-Feira ---
-  async createAudit(companyId: string, title: string): Promise<BlindAudit> {
-    const response = await apiClient.post<BlindAudit>('/api/v1/audits', {
-      companyId,
-      title,
+  async listAudits(companyId: string): Promise<BlindAudit[]> {
+    const response = await apiClient.get<BlindAudit[]>('/api/v1/audits', {
+      params: { companyId },
     });
     return response.data;
   },
 
-  async listAudits(): Promise<BlindAudit[]> {
-    const response = await apiClient.get<BlindAudit[]>('/api/v1/audits');
+  async getAuditById(id: string): Promise<BlindAudit> {
+    const response = await apiClient.get<BlindAudit>(`/api/v1/audits/${id}`);
     return response.data;
   },
 
-  async scanAuditBarcode(auditId: string, barcode: string): Promise<AuditScanResult> {
-    const response = await apiClient.post<AuditScanResult>(`/api/v1/audits/${auditId}/scan`, {
+  async createAudit(data: {
+    companyId: string;
+    transferId?: string;
+    notes?: string;
+  }): Promise<BlindAudit> {
+    const response = await apiClient.post<BlindAudit>('/api/v1/audits', data);
+    return response.data;
+  },
+
+  async scanAuditBarcode(
+    auditId: string,
+    barcode: string,
+    quantity = 1
+  ): Promise<BlindAudit> {
+    const response = await apiClient.post<BlindAudit>(`/api/v1/audits/${auditId}/scan`, {
       barcode,
+      quantity,
     });
+    return response.data;
+  },
+
+  async finalizeAudit(auditId: string): Promise<BlindAudit> {
+    const response = await apiClient.post<BlindAudit>(`/api/v1/audits/${auditId}/finalize`);
     return response.data;
   },
 
@@ -84,18 +117,35 @@ export const stockApi = {
   },
 
   // --- Dashboard de Feiras ---
-  async getEventDashboard(companyId: string): Promise<EventDashboardSummary> {
-    const response = await apiClient.get<EventDashboardSummary>(
+  async getEventDashboard(companyId: string): Promise<EventDashboard> {
+    const response = await apiClient.get<EventDashboard>(
       `/api/v1/events/${companyId}/dashboard`
     );
     return response.data;
   },
 
+  // --- Estoque por SKU / Unidade ---
+  async getSkuStock(skuId: string, companyId: string): Promise<number> {
+    const response = await apiClient.get<number | { availableVirtualStock?: number }>(
+      `/api/v1/products/skus/${skuId}/stock`,
+      { params: { companyId } }
+    );
+    if (typeof response.data === 'number') return response.data;
+    return response.data?.availableVirtualStock ?? 0;
+  },
+
+  async getCompanyAvailableStock(companyId: string): Promise<Record<string, number>> {
+    const response = await apiClient.get<Record<string, number>>('/api/v1/stock/available', {
+      params: { companyId },
+    });
+    return response.data || {};
+  },
+
   // --- Ledger Contábil de Estoque ---
-  async listStockMovements(params?: {
-    companyId?: string;
-    skuId?: string;
-    movementType?: string;
+  async listStockMovements(params: {
+    companyId: string;
+    page?: number;
+    size?: number;
   }): Promise<StockMovement[]> {
     const response = await apiClient.get<StockMovement[]>('/api/v1/stock/movements', {
       params,

@@ -18,6 +18,7 @@ import type {
 } from '@/types/catalog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { CurrencyInput } from '@/components/ui/currency-input';
 import { Label } from '@/components/ui/label';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -55,6 +56,7 @@ export default function CatalogPage() {
   const [authors, setAuthors] = useState<Author[]>([]);
   const [publishers, setPublishers] = useState<Publisher[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState('');
 
@@ -114,108 +116,27 @@ export default function CatalogPage() {
 
   const loadData = async () => {
     setIsLoading(true);
+    setLoadError(null);
     try {
       const [prods, cats, auts, pubs] = await Promise.all([
-        catalogApi.listProducts().catch(() => [
-          {
-            id: 'prod-01',
-            title: 'Dom Casmurro',
-            slug: 'dom-casmurro',
-            synopsis: 'Clássico da literatura brasileira sobre ciúme e dúvida.',
-            categoryId: 'cat-1',
-            authorIds: ['aut-1'],
-            publisherId: 'pub-1',
-            active: true,
-            skus: [
-              {
-                id: 'sku-01',
-                productId: 'prod-01',
-                skuCode: 'LIV-DC-BROCH',
-                isbn: '9788535902778',
-                ean13: '9788535902778',
-                bindingType: 'BROCHURA' as BindingType,
-                price: 49.9,
-                costPrice: 22.0,
-                weightGrams: 320,
-                stockQuantity: 45,
-                isKit: false,
-                active: true,
-              },
-              {
-                id: 'sku-02',
-                productId: 'prod-01',
-                skuCode: 'LIV-DC-CAPAD',
-                isbn: '9788535914801',
-                ean13: '9788535914801',
-                bindingType: 'CAPA_DURA' as BindingType,
-                price: 79.9,
-                costPrice: 38.0,
-                weightGrams: 580,
-                stockQuantity: 18,
-                isKit: false,
-                active: true,
-              },
-              {
-                id: 'sku-03',
-                productId: 'prod-01',
-                skuCode: 'LIV-DC-EBK',
-                isbn: '9788535920000',
-                bindingType: 'EBOOK' as BindingType,
-                price: 24.9,
-                costPrice: 5.0,
-                weightGrams: 0,
-                stockQuantity: 9999,
-                isKit: false,
-                active: true,
-              },
-            ],
-          },
-          {
-            id: 'prod-02',
-            title: 'Memórias Póstumas de Brás Cubas',
-            slug: 'memorias-postumas',
-            synopsis: 'Narrador defunto relata suas impressões da sociedade.',
-            categoryId: 'cat-1',
-            authorIds: ['aut-1'],
-            publisherId: 'pub-1',
-            active: true,
-            skus: [
-              {
-                id: 'sku-04',
-                productId: 'prod-02',
-                skuCode: 'LIV-MP-BROCH',
-                isbn: '9788535910667',
-                bindingType: 'BROCHURA' as BindingType,
-                price: 44.9,
-                costPrice: 19.0,
-                weightGrams: 310,
-                stockQuantity: 28,
-                isKit: false,
-                active: true,
-              },
-            ],
-          },
-        ]),
-        taxonomyApi.listCategories().catch(() => [
-          { id: 'cat-1', name: 'Ficção Literária', slug: 'ficcao-literaria', active: true },
-          { id: 'cat-2', name: 'História & Filosofia', slug: 'historia-filosofia', active: true },
-        ]),
-        taxonomyApi.listAuthors().catch(() => [
-          { id: 'aut-1', name: 'Machado de Assis', active: true },
-          { id: 'aut-2', name: 'Clarice Lispector', active: true },
-        ]),
-        taxonomyApi.listPublishers().catch(() => [
-          { id: 'pub-1', name: 'Companhia das Letras', active: true },
-          { id: 'pub-2', name: 'Editora Record', active: true },
-        ]),
+        catalogApi.listProducts({ size: 500 }),
+        taxonomyApi.listCategories().catch(() => [] as Category[]),
+        taxonomyApi.listAuthors().catch(() => [] as Author[]),
+        taxonomyApi.listPublishers().catch(() => [] as Publisher[]),
       ]);
 
-      setProducts(prods);
-      setCategories(cats);
-      setAuthors(auts);
-      setPublishers(pubs);
-    } catch {
-      // Ignora erro geral
+      setProducts(Array.isArray(prods) ? prods : []);
+      setCategories(Array.isArray(cats) ? cats : []);
+      setAuthors(Array.isArray(auts) ? auts : []);
+      setPublishers(Array.isArray(pubs) ? pubs : []);
+    } catch (err: unknown) {
+      const msg =
+        err && typeof err === 'object' && 'response' in err
+          ? // @ts-expect-error axios response parsing
+            err.response?.data?.message || 'Falha ao carregar catálogo de produtos.'
+          : 'Falha ao carregar catálogo de produtos.';
+      setLoadError(msg);
+      setProducts([]);
     } finally {
       setIsLoading(false);
     }
@@ -487,9 +408,14 @@ export default function CatalogPage() {
 
   // Filtros
   const filteredProducts = products.filter((p) => {
+    const term = searchQuery.toLowerCase();
     const matchesSearch =
-      p.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      p.skus.some((s) => s.skuCode.toLowerCase().includes(searchQuery.toLowerCase()) || s.isbn.includes(searchQuery));
+      p.title.toLowerCase().includes(term) ||
+      (p.skus || []).some(
+        (s) =>
+          (s.skuCode || '').toLowerCase().includes(term) ||
+          (s.isbn || '').includes(searchQuery)
+      );
     const matchesCategory = selectedCategoryFilter ? p.categoryId === selectedCategoryFilter : true;
     return matchesSearch && matchesCategory;
   });
@@ -522,6 +448,20 @@ export default function CatalogPage() {
           </Button>
         </div>
       </div>
+
+      {/* Error Banner */}
+      {loadError && (
+        <div className="p-4 rounded-lg bg-destructive/10 border border-destructive/20 text-destructive text-sm flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-5 h-5 shrink-0" />
+            <span>{loadError}</span>
+          </div>
+          <Button variant="outline" size="sm" onClick={loadData}>
+            <RefreshCw className="w-4 h-4 mr-1.5" />
+            Tentar Novamente
+          </Button>
+        </div>
+      )}
 
       {/* Filter Bar */}
       <Card>
@@ -587,9 +527,26 @@ export default function CatalogPage() {
                 ) : (
                   filteredProducts.map((prod) => {
                     const category = categories.find((c) => c.id === prod.categoryId);
-                    const prodAuthors = authors.filter((a) => prod.authorIds?.includes(a.id));
-                    const minPrice = prod.skus.length ? Math.min(...prod.skus.map((s) => s.price)) : 0;
-                    const maxPrice = prod.skus.length ? Math.max(...prod.skus.map((s) => s.price)) : 0;
+                    const categoryLabel =
+                      (prod as unknown as { categoryName?: string }).categoryName ||
+                      category?.name ||
+                      'Geral';
+                    const backendAuthorNames = (
+                      (prod.authors as unknown as Array<{ authorName?: string; name?: string }>) ||
+                      []
+                    )
+                      .map((a) => a.authorName || a.name)
+                      .filter(Boolean);
+                    const authorNames =
+                      backendAuthorNames.length > 0
+                        ? backendAuthorNames.join(', ')
+                        : authors
+                            .filter((a) => prod.authorIds?.includes(a.id))
+                            .map((a) => a.name)
+                            .join(', ') || 'Sem autor';
+                    const skus = prod.skus || [];
+                    const minPrice = skus.length ? Math.min(...skus.map((s) => s.price)) : 0;
+                    const maxPrice = skus.length ? Math.max(...skus.map((s) => s.price)) : 0;
 
                     return (
                       <tr key={prod.id} className="hover:bg-muted/30 transition-colors">
@@ -598,27 +555,33 @@ export default function CatalogPage() {
                           <div className="text-xs text-muted-foreground font-mono">/{prod.slug}</div>
                         </td>
                         <td className="px-6 py-4 text-xs">
-                          <div className="text-foreground font-medium">{category?.name || 'Geral'}</div>
-                          <div className="text-muted-foreground">
-                            {prodAuthors.map((a) => a.name).join(', ') || 'Sem autor'}
-                          </div>
+                          <div className="text-foreground font-medium">{categoryLabel}</div>
+                          <div className="text-muted-foreground">{authorNames}</div>
                         </td>
                         <td className="px-6 py-4">
                           <div className="flex flex-wrap gap-1.5">
-                            {prod.skus.map((sku) => (
-                              <div
-                                key={sku.id}
-                                className="inline-flex items-center gap-1.5 bg-muted px-2.5 py-1 rounded text-xs border border-border"
-                              >
-                                <span className="font-mono font-medium text-primary">{sku.skuCode}</span>
-                                <Badge variant="secondary" className="text-[10px] py-0 px-1">
-                                  {sku.bindingType}
-                                </Badge>
-                                <span className="text-muted-foreground text-[11px]">
-                                  Estoque: <strong>{sku.stockQuantity}</strong>
-                                </span>
-                              </div>
-                            ))}
+                            {skus.map((sku) => {
+                              const stockQty =
+                                (sku as unknown as { availableStock?: number }).availableStock ??
+                                sku.stockQuantity ??
+                                0;
+                              return (
+                                <div
+                                  key={sku.id}
+                                  className="inline-flex items-center gap-1.5 bg-muted px-2.5 py-1 rounded text-xs border border-border"
+                                >
+                                  <span className="font-mono font-medium text-primary">
+                                    {sku.skuCode}
+                                  </span>
+                                  <Badge variant="secondary" className="text-[10px] py-0 px-1">
+                                    {sku.bindingType}
+                                  </Badge>
+                                  <span className="text-muted-foreground text-[11px]">
+                                    Estoque: <strong>{stockQty}</strong>
+                                  </span>
+                                </div>
+                              );
+                            })}
                           </div>
                         </td>
                         <td className="px-6 py-4 text-xs font-semibold text-foreground">
@@ -926,24 +889,18 @@ export default function CatalogPage() {
 
                   <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
                     <div className="space-y-1">
-                      <Label className="text-xs">Preço de Venda (R$)</Label>
-                      <Input
-                        type="number"
-                        step="0.01"
-                        value={skuDraft.price || ''}
-                        onChange={(e) => setSkuDraft({ ...skuDraft, price: parseFloat(e.target.value) || 0 })}
-                        placeholder="49.90"
+                      <Label className="text-xs">Preço de Venda</Label>
+                      <CurrencyInput
+                        value={skuDraft.price || 0}
+                        onValueChange={(price) => setSkuDraft({ ...skuDraft, price })}
                         className="text-xs"
                       />
                     </div>
                     <div className="space-y-1">
-                      <Label className="text-xs">Preço de Custo (R$)</Label>
-                      <Input
-                        type="number"
-                        step="0.01"
-                        value={skuDraft.costPrice || ''}
-                        onChange={(e) => setSkuDraft({ ...skuDraft, costPrice: parseFloat(e.target.value) || 0 })}
-                        placeholder="22.00"
+                      <Label className="text-xs">Preço de Custo</Label>
+                      <CurrencyInput
+                        value={skuDraft.costPrice || 0}
+                        onValueChange={(costPrice) => setSkuDraft({ ...skuDraft, costPrice })}
                         className="text-xs"
                       />
                     </div>
@@ -1018,13 +975,10 @@ export default function CatalogPage() {
                   />
                 </div>
                 <div className="space-y-1">
-                  <Label className="text-xs">Preço de Venda do Kit (R$)</Label>
-                  <Input
-                    type="number"
-                    step="0.01"
+                  <Label className="text-xs">Preço de Venda do Kit</Label>
+                  <CurrencyInput
                     value={invoicedTotalSim}
-                    onChange={(e) => {
-                      const val = parseFloat(e.target.value) || 0;
+                    onValueChange={(val) => {
                       setInvoicedTotalSim(val);
                       handleSimulateDecomposition(val, kitForm.items);
                     }}

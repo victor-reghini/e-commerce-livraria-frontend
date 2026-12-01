@@ -9,13 +9,6 @@ e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Não Lançado] - Sprints Planejadas
 
-### [Sprint 3] - Múltiplos Estoques, Feiras e Auditoria Cega
-- **Adicionado**: Gestão de filiais e stands itinerantes de feiras (`/api/v1/companies`).
-- **Adicionado**: Remessas de estoque entre filiais com reserva temporária e emissão do Romaneio de Carga.
-- **Adicionado**: Módulo de conferência cega pós-feira com bipagem contínua e conciliação direta no ledger contábil.
-- **Adicionado**: Dashboard operacional de feiras em tempo real por stand.
-- **Adicionado**: Extrato imutável de movimentações de estoque.
-
 ### [Sprint 4] - PDV Mobile PWA Offline-First & Venda Balcão
 - **Adicionado**: Suporte a PWA com Service Worker e rotina de sincronização delta do catálogo.
 - **Adicionado**: Controle de turno de caixa: abertura com fundo de troco, suprimento, sangria e fechamento cego.
@@ -38,6 +31,21 @@ e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 - **Adicionado**: Cancelamento homologado perante a SEFAZ com justificativa legal mínima de 15 caracteres.
 - **Adicionado**: Trilha de auditoria imutável com mascaramento de dados sensíveis (LGPD e PCI-DSS).
 - **Adicionado**: Dashboard de observabilidade e métricas de saúde das Virtual Threads do Java 21 Loom.
+
+---
+
+## [1.2.0-sprint3] - 2026-12-01
+
+### Adicionado
+- **Contratos e SDK de Estoque & Eventos (`src/types/stock.ts`, `src/lib/api/stock.ts`)**:
+  - Tipagens e cliente REST alinhados ao OpenAPI do backend para filiais/stands (`/api/v1/companies`), transferências (`/api/v1/transfers`), romaneio (`/romaneio`), conferência cega (`/api/v1/audits`), dashboard de eventos (`/api/v1/events/{companyId}/dashboard`) e extrato ledger (`/api/v1/stock/movements`).
+- **Gestão de Múltiplos Estoques, Filiais e Ledger (`/admin/stock`)**:
+  - **Remessas & Romaneios**: criação de transferências com reserva temporária, despacho físico, modal imprimível de Romaneio de Carga e recebimento no destino com detecção visual de divergências.
+  - **Filiais & Stands**: listagem, cadastro, edição com endereço e regime tributário, além de ativação/inativação (`PATCH /api/v1/companies/{id}/status`).
+  - **Extrato Ledger Contábil**: visualização append-only paginada com filtros por tipo de movimentação e busca por SKU/motivo.
+- **Feiras, Stands & Conferência Cega (`/admin/events`)**:
+  - **Dashboard Operacional em Tempo Real**: KPIs de faturamento, exemplares vendidos, carga remetida, saldo físico e alertas de ruptura/estoque baixo com modo auto-refresh (15s).
+  - **Conferência Cega Pós-Feira**: abertura de auditoria vinculada ou geral, bipagem contínua com foco automático e feedback sonoro via Web Audio API (`src/lib/utils/audio.ts`), finalização com revelação de divergências e conciliação direta no ledger.
 
 ---
 

@@ -13,11 +13,19 @@ export const catalogApi = {
   // --- Produtos ---
   async listProducts(params?: {
     search?: string;
+    query?: string;
     categoryId?: string;
     page?: number;
     size?: number;
   }): Promise<Product[]> {
-    const response = await apiClient.get<Product[]>('/api/v1/products', { params });
+    const response = await apiClient.get<Product[]>('/api/v1/products', {
+      params: {
+        query: params?.query ?? params?.search ?? '',
+        ...(params?.categoryId ? { categoryId: params.categoryId } : {}),
+        ...(params?.page !== undefined ? { page: params.page } : {}),
+        size: params?.size ?? 500,
+      },
+    });
     return response.data;
   },
 

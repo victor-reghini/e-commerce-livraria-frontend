@@ -60,11 +60,23 @@ export interface LocalSyncQueueItem {
   status: 'PENDING' | 'SYNCING' | 'FAILED' | 'COMPLETED';
 }
 
+export interface LocalEventPrice {
+  id: string; // `${companyId}:${skuId}`
+  companyId: string;
+  skuId: string;
+  skuCode: string;
+  title: string;
+  catalogPrice: number;
+  eventPrice: number;
+  updatedAt: string;
+}
+
 class PdvDatabase extends Dexie {
   catalog!: EntityTable<LocalCatalogItem, 'id'>;
   cashShifts!: EntityTable<LocalCashShift, 'id'>;
   offlineSales!: EntityTable<LocalOfflineSale, 'id'>;
   syncQueue!: EntityTable<LocalSyncQueueItem, 'id'>;
+  eventPrices!: EntityTable<LocalEventPrice, 'id'>;
 
   constructor() {
     super('PdvOfflineDb');
@@ -73,6 +85,13 @@ class PdvDatabase extends Dexie {
       cashShifts: 'id, companyId, operatorId, status, openedAt',
       offlineSales: 'id, clientUuid, companyId, shiftId, synced, createdAt',
       syncQueue: '++id, type, status, createdAt',
+    });
+    this.version(2).stores({
+      catalog: 'id, sku, ean, isbn, title, updatedAt',
+      cashShifts: 'id, companyId, operatorId, status, openedAt',
+      offlineSales: 'id, clientUuid, companyId, shiftId, synced, createdAt',
+      syncQueue: '++id, type, status, createdAt',
+      eventPrices: 'id, companyId, skuId, updatedAt',
     });
   }
 }

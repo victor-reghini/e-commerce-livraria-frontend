@@ -510,8 +510,10 @@ export default function UsersManagementPage() {
               <div className="space-y-2 pt-2">
                 <Label>Filiais com Acesso Autorizado</Label>
                 <div className="space-y-2 border border-border rounded-lg p-3 max-h-36 overflow-y-auto">
-                  {branches.map((b) => {
-                    const isChecked = formData.companyIds.includes(b.id);
+                  {branches
+                    .filter((b) => b.active !== false)
+                    .map((b) => {
+                      const isChecked = formData.companyIds.includes(b.id);
                     const isHq = b.headquarters ?? b.isHeadquarters;
                     return (
                       <label

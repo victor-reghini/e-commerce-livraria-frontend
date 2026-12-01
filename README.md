@@ -94,21 +94,21 @@ src/
 
 ---
 
-### [ ] Sprint 3: Painel Administrativo — Múltiplos Estoques, Feiras e Auditoria Cega
-- [ ] **Gestão de Filiais e Stands de Feiras**: Cadastro e listagem de filiais (`/api/v1/companies`).
-- [ ] **Remessas de Estoque & Romaneio de Carga**:
+### [x] Sprint 3: Painel Administrativo — Múltiplos Estoques, Feiras e Auditoria Cega
+- [x] **Gestão de Filiais e Stands de Feiras**: Cadastro, edição e ativação/inativação de unidades (`/api/v1/companies`).
+- [x] **Remessas de Estoque & Romaneio de Carga**:
   - Formulário de criação de transferência com reserva temporária (`POST /api/v1/transfers`).
   - Fluxo de despacho físico (`POST /api/v1/transfers/{id}/dispatch`).
-  - Visualização e impressão do **Romaneio de Transporte** (`GET /api/v1/transfers/{id}/romaneio`) com peso cúbico e dados fiscais.
+  - Visualização e impressão do **Romaneio de Transporte** (`GET /api/v1/transfers/{id}/romaneio`) com peso total, quantidades e valores.
   - Confirmação de recebimento no destino com detecção visual de divergências (`POST /api/v1/transfers/{id}/receive`).
-- [ ] **Módulo de Conferência Cega Pós-Feira**:
+- [x] **Módulo de Conferência Cega Pós-Feira**:
   - Abertura de auditoria (`POST /api/v1/audits`).
-  - Tela de bipagem contínua de código de barras/ISBN com feedback sonoro e contagem atômica (`POST /api/v1/audits/{id}/scan`).
+  - Tela de bipagem contínua de código de barras/ISBN com feedback sonoro, contagem cega e finalização (`POST /api/v1/audits/{id}/scan`, `POST /api/v1/audits/{id}/finalize`).
   - Conciliação direta no ledger contábil de estoque (`POST /api/v1/audits/{id}/reconcile`).
-- [ ] **Dashboard Operacional de Feira**:
-  - Monitor de vendas, faturamento e alertas de estoque baixo por stand (`GET /api/v1/events/{companyId}/dashboard`).
-- [ ] **Extrato do Ledger Contábil de Estoque**:
-  - Grid imutável com filtros de movimentação (`GET /api/v1/stock/movements`).
+- [x] **Dashboard Operacional de Feira**:
+  - Monitor de vendas, faturamento, carga remetida, saldo físico e alertas de estoque baixo por stand (`GET /api/v1/events/{companyId}/dashboard`).
+- [x] **Extrato do Ledger Contábil de Estoque**:
+  - Grid imutável com filtros de movimentação e paginação (`GET /api/v1/stock/movements`).
 
 ---
 
