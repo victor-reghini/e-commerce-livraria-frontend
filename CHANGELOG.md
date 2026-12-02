@@ -9,20 +9,29 @@ e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Não Lançado] - Sprints Planejadas
 
-### [Sprint 5] - Loja Pública E-Commerce Headless SSR & Checkout
-- **Adicionado**: Vitrine pública em Server-Side Rendering (SSR) otimizada para SEO.
-- **Adicionado**: Busca facetada com autocomplete em tempo real.
-- **Adicionado**: PDP detalhada com variações de SKU (Brochura, Capa Dura, E-book) e cálculo de frete.
-- **Adicionado**: Checkout transparente Pagar.me V5 (PIX, Cartão de Crédito e Boleto Bancário).
-- **Adicionado**: Módulo B2B de orçamento institucional a prazo com trava visual de inadimplência (`422`).
-- **Adicionado**: Área do cliente com histórico de pedidos e download seguro de e-books.
-
 ### [Sprint 6] - Módulo Fiscal, Auditoria e Observabilidade
 - **Adicionado**: Monitor de status em tempo real da SEFAZ com chaveamento de Contingência Offline.
 - **Adicionado**: Emissão manual e em lote de NF-e Modelo 55, espelho DANFE e download do XML autorizado.
 - **Adicionado**: Cancelamento homologado perante a SEFAZ com justificativa legal mínima de 15 caracteres.
 - **Adicionado**: Trilha de auditoria imutável com mascaramento de dados sensíveis (LGPD e PCI-DSS).
 - **Adicionado**: Dashboard de observabilidade e métricas de saúde das Virtual Threads do Java 21 Loom.
+
+---
+
+## [1.4.0-sprint5] - 2026-12-02
+
+### Adicionado
+- **Vitrine Pública, Busca Autocomplete e PDP (`/store`, `/store/products/[slug]`)**:
+  - Clientes REST (`src/lib/api/ecommerce.ts`, `src/lib/api/budgets.ts`) e tipagens (`src/types/ecommerce.ts`).
+  - Busca em tempo real com debounce e autocomplete de capas/preços no cabeçalho da loja (`src/app/(store)/store/layout.tsx`).
+  - Página de Detalhe do Produto (PDP) com galeria de imagens, ficha técnica completa, seletor de variações (Brochura, Capa Dura, E-book), anexos PDF e simulador de frete por CEP.
+- **Carrinho Persistido (Zustand) & Gaveta Lateral (`src/lib/stores/cartStore.ts`, `src/components/store/CartDrawer.tsx`)**:
+  - Carrinho sincronizado com `/api/v1/ecommerce/cart/**` via `sessionId`, edição de quantidades e cotação de frete (Correios/Melhor Envio).
+- **Checkout Transparente Pagar.me V5 (`/store/checkout`) & Área do Cliente (`/store/account`)**:
+  - Fluxo completo com PIX (QR Code / Copia e Cola e polling), Cartão de Crédito (`src/lib/utils/cardValidation.ts` com validação Luhn, detecção de bandeira e parcelamento) e Boleto Bancário.
+  - Histórico de pedidos e biblioteca de e-books com download via URL pré-assinada do MinIO.
+- **Módulo B2B de Orçamentos Corporativos (`/admin/budgets`)**:
+  - Cadastro de cotações institucionais a prazo, fluxo `RASCUNHO` → `AGUARDANDO_APROVACAO` → `APROVADO` → `FATURADO`, faturamento em pedido e **Trava Visual de Inadimplência (`422`)** para CNPJs com títulos vencidos.
 
 ---
 

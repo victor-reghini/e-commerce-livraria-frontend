@@ -1,0 +1,201 @@
+export type ShippingCarrier = 'CORREIOS' | 'MELHOR_ENVIO' | 'RETIRADA';
+
+export type ShippingService =
+  | 'SEDEX'
+  | 'PAC'
+  | 'MELHOR_ENVIO_EXPRESSO'
+  | 'MELHOR_ENVIO_ECONOMICO'
+  | 'RETIRADA_BALCAO';
+
+export type EcommercePaymentMethod =
+  | 'PIX'
+  | 'CREDIT_CARD'
+  | 'BOLETO'
+  | 'FATURAMENTO_A_PRAZO';
+
+export type OrderStatus =
+  | 'AGUARDANDO_PAGAMENTO'
+  | 'PAGO'
+  | 'FATURADO_A_PRAZO'
+  | 'EM_SEPARACAO'
+  | 'ENVIADO'
+  | 'ENTREGUE'
+  | 'CANCELADO';
+
+export type PaymentStatus = 'PENDENTE' | 'PAGO' | 'RECUSADO' | 'CANCELADO' | 'ESTORNADO';
+
+export type BudgetStatus =
+  | 'RASCUNHO'
+  | 'AGUARDANDO_APROVACAO'
+  | 'APROVADO'
+  | 'FATURADO'
+  | 'REJEITADO'
+  | 'CANCELADO';
+
+export interface ServerCartItem {
+  id: string;
+  skuId: string;
+  skuCode: string;
+  productTitle: string;
+  quantity: number;
+  unitPrice: number;
+  total: number;
+}
+
+export interface CartResponse {
+  id: string;
+  sessionId?: string | null;
+  customerId?: string | null;
+  items: ServerCartItem[];
+  subtotal: number;
+  totalItems: number;
+  updatedAt: string;
+}
+
+export interface ShippingQuote {
+  carrier: ShippingCarrier;
+  service: ShippingService;
+  name: string;
+  price: number;
+  deliveryDays: number;
+  available: boolean;
+  error?: string | null;
+}
+
+export interface ShippingAddress {
+  street: string;
+  number: string;
+  complement?: string;
+  neighborhood: string;
+  city: string;
+  state: string;
+  zipCode: string;
+}
+
+export interface CheckoutRequest {
+  sessionId?: string;
+  customerId?: string;
+  customerName: string;
+  customerEmail: string;
+  customerDocument: string;
+  customerPhone?: string;
+  shippingAddress: ShippingAddress;
+  shippingCarrier: ShippingCarrier;
+  shippingService: ShippingService;
+  paymentMethod: EcommercePaymentMethod;
+  installments?: number;
+  cardToken?: string;
+  notes?: string;
+}
+
+export interface OrderItem {
+  id: string;
+  skuId: string;
+  skuCode: string;
+  productTitle: string;
+  quantity: number;
+  unitPrice: number;
+  discount: number;
+  total: number;
+  ncm?: string | null;
+  cfop?: string | null;
+}
+
+export interface OrderPayment {
+  id: string;
+  paymentMethod: EcommercePaymentMethod;
+  status: PaymentStatus;
+  amount: number;
+  installments: number;
+  pixQrCode?: string | null;
+  pixCopiaCola?: string | null;
+  boletoBarcode?: string | null;
+  boletoUrl?: string | null;
+  boletoDueDate?: string | null;
+  cardBrand?: string | null;
+  cardLastFour?: string | null;
+}
+
+export interface Order {
+  id: string;
+  orderNumber: string;
+  customerName: string;
+  customerEmail: string;
+  customerDocument: string;
+  customerPhone?: string | null;
+  status: OrderStatus;
+  subtotal: number;
+  discount: number;
+  shippingAmount: number;
+  totalAmount: number;
+  shippingCarrier?: ShippingCarrier | null;
+  shippingService?: ShippingService | null;
+  trackingCode?: string | null;
+  trackingUrl?: string | null;
+  shippingAddressFormatted?: string | null;
+  items: OrderItem[];
+  payments: OrderPayment[];
+  createdAt: string;
+  paidAt?: string | null;
+  shippedAt?: string | null;
+  deliveredAt?: string | null;
+  canceledAt?: string | null;
+}
+
+export interface BudgetItem {
+  id: string;
+  skuId: string;
+  skuCode: string;
+  productTitle: string;
+  quantity: number;
+  unitPrice: number;
+  discount: number;
+  total: number;
+}
+
+export interface CorporateBudget {
+  id: string;
+  budgetNumber: string;
+  customerId?: string | null;
+  corporateName: string;
+  tradeName?: string | null;
+  cnpj: string;
+  stateRegistration?: string | null;
+  contactName: string;
+  contactEmail: string;
+  contactPhone?: string | null;
+  status: BudgetStatus;
+  subtotal: number;
+  discount: number;
+  shippingAmount: number;
+  totalAmount: number;
+  paymentTermsDays: number;
+  dueDate?: string | null;
+  notes?: string | null;
+  rejectionReason?: string | null;
+  invoicedOrderId?: string | null;
+  items: BudgetItem[];
+  createdAt: string;
+  approvedAt?: string | null;
+}
+
+export interface CreateBudgetRequest {
+  customerId?: string;
+  corporateName: string;
+  tradeName?: string;
+  cnpj: string;
+  stateRegistration?: string;
+  contactName: string;
+  contactEmail: string;
+  contactPhone?: string;
+  paymentTermsDays: number;
+  discount?: number;
+  shippingAmount?: number;
+  items: Array<{
+    skuId: string;
+    quantity: number;
+    customUnitPrice?: number;
+    discount?: number;
+  }>;
+  notes?: string;
+}

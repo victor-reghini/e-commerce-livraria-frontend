@@ -1,12 +1,321 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { budgetsApi } from '@/lib/api/budgets';
+import { catalogApi } from '@/lib/api/catalog';
+import { useAuthStore } from '@/lib/stores/authStore';
+import { formatCNPJ, formatCurrencyBRL, formatDate } from '@/lib/utils/formatters';
+import type { Product } from '@/types/catalog';
+import type { BudgetStatus, CorporateBudget } from '@/types/ecommerce';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { FileSpreadsheet, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { CurrencyInput } from '@/components/ui/currency-input';
+import { Label } from '@/components/ui/label';
+import {
+  FileSpreadsheet,
+  Plus,
+  Search,
+  Send,
+  CheckCircle2,
+  XCircle,
+  Receipt,
+  Eye,
+  AlertTriangle,
+  Trash2,
+  X,
+  RefreshCw,
+} from 'lucide-react';
+
+interface DraftBudgetItem {
+  skuId: string;
+  skuCode: string;
+  title: string;
+  quantity: number;
+  customUnitPrice: number;
+}
+
+const STATUS_FILTERS: Array<{ value: 'ALL' | BudgetStatus; label: string }> = [
+  { value: 'ALL', label: 'Todos' },
+  { value: 'RASCUNHO', label: 'Rascunho' },
+  { value: 'AGUARDANDO_APROVACAO', label: 'Aguardando Aprovação' },
+  { value: 'APROVADO', label: 'Aprovado' },
+  { value: 'FATURADO', label: 'Faturado' },
+  { value: 'REJEITADO', label: 'Rejeitado' },
+];
+
+function extractErr(err: unknown, fallback: string): { status?: number; message: string } {
+  if (err && typeof err === 'object' && 'response' in err) {
+    const r = (err as { response?: { status?: number; data?: { message?: string } } }).response;
+    return { status: r?.status, message: r?.data?.message || fallback };
+  }
+  return { message: fallback };
+}
 
 export default function BudgetsAdminPage() {
+  const { user } = useAuthStore();
+
+  const [budgets, setBudgets] = useState<CorporateBudget[]>([]);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | BudgetStatus>('ALL');
+
+  const [defaultLockAlert, setDefaultLockAlert] = useState<{
+    budgetNumber: string;
+    cnpj: string;
+    corporateName: string;
+    message: string;
+  } | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionSuccess, setActionSuccess] = useState<string | null>(null);
+
+  // Create Modal
+  const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [form, setForm] = useState({
+    corporateName: '',
+    tradeName: '',
+    cnpj: '',
+    stateRegistration: '',
+    contactName: '',
+    contactEmail: '',
+    contactPhone: '',
+    paymentTermsDays: 30,
+    discount: 0,
+    shippingAmount: 0,
+    notes: '',
+  });
+  const [draftItems, setDraftItems] = useState<DraftBudgetItem[]>([]);
+  const [itemSearch, setItemSearch] = useState('');
+  const [selectedSkuId, setSelectedSkuId] = useState('');
+  const [itemQty, setItemQty] = useState(1);
+  const [itemPrice, setItemPrice] = useState(0);
+
+  // Detail & Reject Modals
+  const [viewingBudget, setViewingBudget] = useState<CorporateBudget | null>(null);
+  const [rejectTarget, setRejectTarget] = useState<CorporateBudget | null>(null);
+  const [rejectReason, setRejectReason] = useState('');
+
+  const loadData = async () => {
+    setIsLoading(true);
+    try {
+      const [bList, pList] = await Promise.all([
+        budgetsApi.listBudgets(0, 100),
+        catalogApi.listProducts({ active: true, size: 500 }).catch(() => [] as Product[]),
+      ]);
+      setBudgets(Array.isArray(bList) ? bList : []);
+      setProducts(Array.isArray(pList) ? pList : []);
+    } catch (err) {
+      setActionError(extractErr(err, 'Falha ao carregar orçamentos B2B.').message);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadData();
+  }, []);
+
+  const allSkus = useMemo(() => {
+    return products.flatMap((p) =>
+      (p.skus || []).map((s) => ({
+        skuId: s.id,
+        skuCode: s.skuCode,
+        title: p.title,
+        price:
+          s.promotionalPrice && s.promotionalPrice > 0 && s.promotionalPrice < s.price
+            ? s.promotionalPrice
+            : s.price,
+      }))
+    );
+  }, [products]);
+
+  const filteredSkuOptions = useMemo(() => {
+    const q = itemSearch.trim().toLowerCase();
+    if (!q) return allSkus.slice(0, 60);
+    return allSkus
+      .filter((s) => s.title.toLowerCase().includes(q) || s.skuCode.toLowerCase().includes(q))
+      .slice(0, 60);
+  }, [allSkus, itemSearch]);
+
+  const filteredBudgets = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const digits = searchQuery.replace(/\D/g, '');
+    return budgets.filter((b) => {
+      const matchesStatus = statusFilter === 'ALL' || b.status === statusFilter;
+      if (!q) return matchesStatus;
+      const matchesText =
+        b.budgetNumber.toLowerCase().includes(q) ||
+        b.corporateName.toLowerCase().includes(q) ||
+        (digits.length > 0 && b.cnpj.replace(/\D/g, '').includes(digits));
+      return matchesStatus && matchesText;
+    });
+  }, [budgets, searchQuery, statusFilter]);
+
+  const kpis = useMemo(() => {
+    const totalCount = budgets.length;
+    const pipelineValue = budgets
+      .filter((b) => b.status === 'AGUARDANDO_APROVACAO' || b.status === 'APROVADO')
+      .reduce((acc, b) => acc + b.totalAmount, 0);
+    const invoicedValue = budgets
+      .filter((b) => b.status === 'FATURADO')
+      .reduce((acc, b) => acc + b.totalAmount, 0);
+    return { totalCount, pipelineValue, invoicedValue };
+  }, [budgets]);
+
+  const handleOpenCreate = () => {
+    setForm({
+      corporateName: '',
+      tradeName: '',
+      cnpj: '',
+      stateRegistration: '',
+      contactName: '',
+      contactEmail: '',
+      contactPhone: '',
+      paymentTermsDays: 30,
+      discount: 0,
+      shippingAmount: 0,
+      notes: '',
+    });
+    setDraftItems([]);
+    setItemSearch('');
+    const first = allSkus[0];
+    setSelectedSkuId(first?.skuId || '');
+    setItemPrice(first?.price || 0);
+    setItemQty(1);
+    setIsCreateOpen(true);
+  };
+
+  const handleAddDraftItem = () => {
+    const sku = allSkus.find((s) => s.skuId === selectedSkuId);
+    if (!sku || itemQty < 1) return;
+    setDraftItems((prev) => [
+      ...prev.filter((i) => i.skuId !== sku.skuId),
+      {
+        skuId: sku.skuId,
+        skuCode: sku.skuCode,
+        title: sku.title,
+        quantity: itemQty,
+        customUnitPrice: itemPrice,
+      },
+    ]);
+  };
+
+  const draftSubtotal = draftItems.reduce(
+    (acc, it) => acc + it.customUnitPrice * it.quantity,
+    0
+  );
+  const draftTotal = Math.max(0, draftSubtotal - form.discount + form.shippingAmount);
+
+  const handleCreateBudget = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (draftItems.length === 0) {
+      setActionError('Inclua pelo menos um livro/SKU no orçamento.');
+      return;
+    }
+    setIsSaving(true);
+    setActionError(null);
+    try {
+      await budgetsApi.createBudget({
+        customerId: user?.id,
+        corporateName: form.corporateName.trim(),
+        tradeName: form.tradeName.trim() || undefined,
+        cnpj: form.cnpj.replace(/\D/g, ''),
+        stateRegistration: form.stateRegistration.trim() || undefined,
+        contactName: form.contactName.trim(),
+        contactEmail: form.contactEmail.trim(),
+        contactPhone: form.contactPhone.trim() || undefined,
+        paymentTermsDays: form.paymentTermsDays,
+        discount: form.discount,
+        shippingAmount: form.shippingAmount,
+        items: draftItems.map((it) => ({
+          skuId: it.skuId,
+          quantity: it.quantity,
+          customUnitPrice: it.customUnitPrice,
+          discount: 0,
+        })),
+        notes: form.notes.trim() || undefined,
+      });
+      setIsCreateOpen(false);
+      setActionSuccess('Orçamento B2B criado com sucesso!');
+      await loadData();
+    } catch (err) {
+      setActionError(extractErr(err, 'Erro ao criar orçamento B2B.').message);
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleSubmitApproval = async (b: CorporateBudget) => {
+    setActionError(null);
+    setActionSuccess(null);
+    try {
+      await budgetsApi.submitBudget(b.id);
+      setActionSuccess(`Orçamento ${b.budgetNumber} submetido para aprovação.`);
+      await loadData();
+    } catch (err) {
+      setActionError(extractErr(err, 'Falha ao submeter orçamento.').message);
+    }
+  };
+
+  const handleApproveBudget = async (b: CorporateBudget) => {
+    setDefaultLockAlert(null);
+    setActionError(null);
+    setActionSuccess(null);
+    try {
+      await budgetsApi.approveBudget(b.id);
+      setActionSuccess(`Orçamento ${b.budgetNumber} aprovado para faturamento.`);
+      await loadData();
+    } catch (err) {
+      const parsed = extractErr(err, 'Não foi possível aprovar o orçamento.');
+      const looksLikeDefaultLock =
+        parsed.status === 422 ||
+        parsed.message.toLowerCase().includes('inadimpl') ||
+        parsed.message.toLowerCase().includes('vencid') ||
+        parsed.message.toLowerCase().includes('bloque');
+      if (looksLikeDefaultLock) {
+        setDefaultLockAlert({
+          budgetNumber: b.budgetNumber,
+          cnpj: b.cnpj,
+          corporateName: b.corporateName,
+          message: parsed.message,
+        });
+      } else {
+        setActionError(parsed.message);
+      }
+    }
+  };
+
+  const handleConfirmReject = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!rejectTarget || !rejectReason.trim()) return;
+    try {
+      await budgetsApi.rejectBudget(rejectTarget.id, rejectReason.trim());
+      setRejectTarget(null);
+      setRejectReason('');
+      setActionSuccess(`Orçamento ${rejectTarget.budgetNumber} rejeitado.`);
+      await loadData();
+    } catch (err) {
+      setActionError(extractErr(err, 'Falha ao rejeitar orçamento.').message);
+    }
+  };
+
+  const handleInvoiceBudget = async (b: CorporateBudget) => {
+    setActionError(null);
+    setActionSuccess(null);
+    try {
+      const updated = await budgetsApi.invoiceBudget(b.id);
+      setActionSuccess(
+        `Orçamento ${b.budgetNumber} faturado! Pedido criado: ${updated.invoicedOrderId || 'OK'}`
+      );
+      await loadData();
+    } catch (err) {
+      setActionError(extractErr(err, 'Falha ao faturar orçamento.').message);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -16,28 +325,555 @@ export default function BudgetsAdminPage() {
             Orçamentos Corporativos B2B
           </h1>
           <p className="text-sm text-muted-foreground mt-1">
-            Cotações institucionais a prazo com trava automática contra inadimplência
+            Cotações institucionais a prazo com trava automática contra inadimplência e conversão em pedido
           </p>
         </div>
-        <Button size="sm">
-          <Plus className="w-4 h-4 mr-1.5" />
-          Novo Orçamento B2B
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button variant="outline" size="sm" onClick={loadData}>
+            <RefreshCw className="w-4 h-4 mr-1.5" />
+            Atualizar
+          </Button>
+          <Button size="sm" onClick={handleOpenCreate}>
+            <Plus className="w-4 h-4 mr-1.5" />
+            Novo Orçamento B2B
+          </Button>
+        </div>
       </div>
 
-      <Card>
-        <CardHeader>
-          <div className="flex items-center justify-between">
-            <CardTitle className="text-lg">Orçamentos & Trava de Inadimplência (Sprint 5)</CardTitle>
-            <Badge variant="secondary">Sprint 5</Badge>
+      {/* Trava Visual de Inadimplência (HTTP 422 / Bloqueio) */}
+      {defaultLockAlert && (
+        <div className="p-4 rounded-xl bg-destructive/10 border-2 border-destructive text-destructive space-y-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 font-bold text-sm">
+              <AlertTriangle className="w-5 h-5 shrink-0" />
+              <span>TRAVA DE INADIMPLÊNCIA ACIONADA • Orçamento {defaultLockAlert.budgetNumber}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setDefaultLockAlert(null)}
+              className="p-1 hover:bg-destructive/20 rounded"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
-          <CardDescription>Consome endpoints /api/v1/budgets/*</CardDescription>
-        </CardHeader>
-        <CardContent className="p-8 text-center text-muted-foreground text-sm">
-          Módulo de cotações B2B com trava 422 Unprocessable Entity preparado para a Sprint 5.
+          <p className="text-xs">
+            <strong>{defaultLockAlert.corporateName}</strong> (CNPJ: {formatCNPJ(defaultLockAlert.cnpj)}):{' '}
+            {defaultLockAlert.message}
+          </p>
+        </div>
+      )}
+
+      {actionError && (
+        <div className="p-3.5 rounded-lg bg-destructive/10 border border-destructive/20 text-destructive text-xs flex items-center justify-between">
+          <span>{actionError}</span>
+          <button type="button" onClick={() => setActionError(null)}>
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {actionSuccess && (
+        <div className="p-3.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-xs flex items-center justify-between">
+          <span>{actionSuccess}</span>
+          <button type="button" onClick={() => setActionSuccess(null)}>
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {/* KPIs */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <Card>
+          <CardContent className="p-4">
+            <span className="text-xs text-muted-foreground">Total de Orçamentos</span>
+            <div className="text-2xl font-bold text-foreground mt-1">{kpis.totalCount}</div>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="p-4">
+            <span className="text-xs text-muted-foreground">Em Aprovação / Aprovados</span>
+            <div className="text-2xl font-bold text-amber-600 dark:text-amber-400 mt-1">
+              {formatCurrencyBRL(kpis.pipelineValue)}
+            </div>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="p-4">
+            <span className="text-xs text-muted-foreground">Faturados a Prazo</span>
+            <div className="text-2xl font-bold text-emerald-600 dark:text-emerald-400 mt-1">
+              {formatCurrencyBRL(kpis.invoicedValue)}
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Filters */}
+      <Card>
+        <CardContent className="p-4 flex flex-col sm:flex-row gap-3">
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Buscar por número ORC-, Razão Social ou CNPJ..."
+              className="pl-9"
+            />
+          </div>
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value as 'ALL' | BudgetStatus)}
+            className="flex h-10 rounded-md border border-input bg-card px-3 py-2 text-sm sm:w-56"
+          >
+            {STATUS_FILTERS.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
         </CardContent>
       </Card>
+
+      {/* Table */}
+      <Card>
+        <CardHeader className="p-5 pb-3">
+          <CardTitle className="text-base">Cotações & Vendas a Prazo</CardTitle>
+          <CardDescription>{filteredBudgets.length} orçamento(s) encontrado(s)</CardDescription>
+        </CardHeader>
+        <CardContent className="p-0">
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm text-left">
+              <thead className="bg-muted/50 text-muted-foreground text-xs uppercase border-y border-border">
+                <tr>
+                  <th className="px-5 py-3">Orçamento</th>
+                  <th className="px-5 py-3">Instituição / CNPJ</th>
+                  <th className="px-5 py-3">Prazo</th>
+                  <th className="px-5 py-3">Total</th>
+                  <th className="px-5 py-3">Status</th>
+                  <th className="px-5 py-3 text-right">Ações</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {isLoading ? (
+                  <tr>
+                    <td colSpan={6} className="px-5 py-12 text-center text-muted-foreground text-xs">
+                      Carregando orçamentos...
+                    </td>
+                  </tr>
+                ) : filteredBudgets.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="px-5 py-12 text-center text-muted-foreground text-xs">
+                      Nenhum orçamento B2B cadastrado para os filtros selecionados.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredBudgets.map((b) => (
+                    <tr key={b.id} className="hover:bg-muted/30">
+                      <td className="px-5 py-3.5">
+                        <div className="font-mono font-semibold text-primary text-xs">{b.budgetNumber}</div>
+                        <div className="text-[11px] text-muted-foreground">{formatDate(b.createdAt)}</div>
+                      </td>
+                      <td className="px-5 py-3.5">
+                        <div className="font-semibold text-foreground text-xs">{b.corporateName}</div>
+                        <div className="text-[11px] text-muted-foreground font-mono">
+                          CNPJ: {formatCNPJ(b.cnpj)} • {b.contactName}
+                        </div>
+                      </td>
+                      <td className="px-5 py-3.5 text-xs">
+                        <div>{b.paymentTermsDays} dias</div>
+                        {b.dueDate && (
+                          <div className="text-[11px] text-muted-foreground">
+                            Venc: {formatDate(b.dueDate)}
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-5 py-3.5 text-xs font-bold text-foreground">
+                        {formatCurrencyBRL(b.totalAmount)}
+                      </td>
+                      <td className="px-5 py-3.5">
+                        <Badge
+                          variant={
+                            b.status === 'REJEITADO'
+                              ? 'destructive'
+                              : b.status === 'FATURADO' || b.status === 'APROVADO'
+                                ? 'default'
+                                : 'secondary'
+                          }
+                          className="text-[10px]"
+                        >
+                          {b.status}
+                        </Badge>
+                      </td>
+                      <td className="px-5 py-3.5 text-right">
+                        <div className="flex items-center justify-end gap-1.5 flex-wrap">
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-7 px-2 text-xs"
+                            onClick={() => setViewingBudget(b)}
+                            title="Ver detalhes"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                          </Button>
+                          {b.status === 'RASCUNHO' && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="h-7 text-xs"
+                              onClick={() => handleSubmitApproval(b)}
+                            >
+                              <Send className="w-3 h-3 mr-1" />
+                              Submeter
+                            </Button>
+                          )}
+                          {b.status === 'AGUARDANDO_APROVACAO' && (
+                            <>
+                              <Button
+                                size="sm"
+                                className="h-7 text-xs"
+                                onClick={() => handleApproveBudget(b)}
+                              >
+                                <CheckCircle2 className="w-3 h-3 mr-1" />
+                                Aprovar
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="destructive"
+                                className="h-7 text-xs"
+                                onClick={() => {
+                                  setRejectTarget(b);
+                                  setRejectReason('');
+                                }}
+                              >
+                                <XCircle className="w-3 h-3 mr-1" />
+                                Rejeitar
+                              </Button>
+                            </>
+                          )}
+                          {b.status === 'APROVADO' && (
+                            <Button
+                              size="sm"
+                              className="h-7 text-xs bg-emerald-600 hover:bg-emerald-700"
+                              onClick={() => handleInvoiceBudget(b)}
+                            >
+                              <Receipt className="w-3 h-3 mr-1" />
+                              Faturar Pedido
+                            </Button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Modal Novo Orçamento */}
+      {isCreateOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+          <div className="bg-card border border-border w-full max-w-4xl rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
+            <div className="flex items-center justify-between p-5 border-b border-border">
+              <h2 className="text-base font-bold text-foreground">Novo Orçamento Corporativo B2B</h2>
+              <button type="button" onClick={() => setIsCreateOpen(false)}>
+                <X className="w-5 h-5 text-muted-foreground" />
+              </button>
+            </div>
+            <form onSubmit={handleCreateBudget} className="overflow-y-auto p-5 space-y-5 flex-1">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="sm:col-span-2 space-y-1">
+                  <Label className="text-xs">Razão Social *</Label>
+                  <Input
+                    required
+                    value={form.corporateName}
+                    onChange={(e) => setForm({ ...form, corporateName: e.target.value })}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs">CNPJ *</Label>
+                  <Input
+                    required
+                    value={form.cnpj}
+                    onChange={(e) => setForm({ ...form, cnpj: formatCNPJ(e.target.value) })}
+                    placeholder="00.000.000/0000-00"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="space-y-1">
+                  <Label className="text-xs">Nome Fantasia</Label>
+                  <Input
+                    value={form.tradeName}
+                    onChange={(e) => setForm({ ...form, tradeName: e.target.value })}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs">Inscrição Estadual</Label>
+                  <Input
+                    value={form.stateRegistration}
+                    onChange={(e) => setForm({ ...form, stateRegistration: e.target.value })}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs">Prazo Faturamento (dias) *</Label>
+                  <select
+                    value={form.paymentTermsDays}
+                    onChange={(e) => setForm({ ...form, paymentTermsDays: parseInt(e.target.value, 10) })}
+                    className="flex h-10 w-full rounded-md border border-input bg-card px-3 text-xs"
+                  >
+                    <option value={15}>15 dias</option>
+                    <option value={30}>30 dias</option>
+                    <option value={45}>45 dias</option>
+                    <option value={60}>60 dias</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="space-y-1">
+                  <Label className="text-xs">Contato *</Label>
+                  <Input
+                    required
+                    value={form.contactName}
+                    onChange={(e) => setForm({ ...form, contactName: e.target.value })}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs">E-mail *</Label>
+                  <Input
+                    required
+                    type="email"
+                    value={form.contactEmail}
+                    onChange={(e) => setForm({ ...form, contactEmail: e.target.value })}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs">Telefone</Label>
+                  <Input
+                    value={form.contactPhone}
+                    onChange={(e) => setForm({ ...form, contactPhone: e.target.value })}
+                  />
+                </div>
+              </div>
+
+              {/* Itens do Orçamento */}
+              <div className="p-4 rounded-xl border border-border bg-muted/20 space-y-3">
+                <Label className="text-xs font-bold uppercase text-primary block">
+                  Itens do Orçamento ({draftItems.length})
+                </Label>
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
+                  <div className="sm:col-span-5 space-y-1">
+                    <Label className="text-[11px]">Buscar / Selecionar Livro</Label>
+                    <Input
+                      value={itemSearch}
+                      onChange={(e) => setItemSearch(e.target.value)}
+                      placeholder="Filtrar SKU ou título..."
+                      className="h-8 text-xs mb-1"
+                    />
+                    <select
+                      value={selectedSkuId}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setSelectedSkuId(val);
+                        const match = allSkus.find((s) => s.skuId === val);
+                        if (match) setItemPrice(match.price);
+                      }}
+                      className="flex h-9 w-full rounded-md border border-input bg-card px-2 text-xs"
+                    >
+                      {filteredSkuOptions.map((s) => (
+                        <option key={s.skuId} value={s.skuId}>
+                          {s.skuCode} — {s.title.slice(0, 60)} ({formatCurrencyBRL(s.price)})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="sm:col-span-2 space-y-1">
+                    <Label className="text-[11px]">Qtd</Label>
+                    <Input
+                      type="number"
+                      min={1}
+                      value={itemQty}
+                      onChange={(e) => setItemQty(Math.max(1, parseInt(e.target.value, 10) || 1))}
+                      className="h-9 text-xs"
+                    />
+                  </div>
+                  <div className="sm:col-span-3 space-y-1">
+                    <Label className="text-[11px]">Valor Unit. (R$)</Label>
+                    <CurrencyInput value={itemPrice} onValueChange={setItemPrice} className="h-9 text-xs" />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <Button type="button" size="sm" variant="secondary" className="w-full h-9 text-xs" onClick={handleAddDraftItem}>
+                      + Incluir
+                    </Button>
+                  </div>
+                </div>
+
+                {draftItems.length > 0 && (
+                  <div className="divide-y divide-border border border-border rounded-lg bg-card">
+                    {draftItems.map((it) => (
+                      <div key={it.skuId} className="p-2.5 flex items-center justify-between text-xs gap-2">
+                        <div className="min-w-0">
+                          <span className="font-mono text-primary font-semibold mr-2">{it.skuCode}</span>
+                          <span className="truncate">{it.title}</span>
+                        </div>
+                        <div className="flex items-center gap-3 shrink-0">
+                          <span>
+                            {it.quantity} × {formatCurrencyBRL(it.customUnitPrice)} ={' '}
+                            <strong>{formatCurrencyBRL(it.quantity * it.customUnitPrice)}</strong>
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setDraftItems((prev) => prev.filter((x) => x.skuId !== it.skuId))}
+                            className="text-destructive"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+                <div className="space-y-1">
+                  <Label className="text-xs">Desconto Global (R$)</Label>
+                  <CurrencyInput
+                    value={form.discount}
+                    onValueChange={(discount) => setForm({ ...form, discount })}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs">Frete (R$)</Label>
+                  <CurrencyInput
+                    value={form.shippingAmount}
+                    onValueChange={(shippingAmount) => setForm({ ...form, shippingAmount })}
+                  />
+                </div>
+                <div className="p-2.5 rounded-lg bg-muted text-right">
+                  <span className="text-[11px] text-muted-foreground block">Total do Orçamento</span>
+                  <span className="text-lg font-bold text-foreground">{formatCurrencyBRL(draftTotal)}</span>
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-xs">Observações</Label>
+                <Input
+                  value={form.notes}
+                  onChange={(e) => setForm({ ...form, notes: e.target.value })}
+                  placeholder="Condições de empenho, entrega..."
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-3 border-t border-border">
+                <Button type="button" variant="outline" onClick={() => setIsCreateOpen(false)}>
+                  Cancelar
+                </Button>
+                <Button type="submit" isLoading={isSaving}>
+                  Criar Orçamento B2B
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Detalhes */}
+      {viewingBudget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+          <div className="bg-card border border-border w-full max-w-2xl rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[88vh]">
+            <div className="flex items-center justify-between p-5 border-b border-border">
+              <div>
+                <h2 className="font-bold text-base font-mono">{viewingBudget.budgetNumber}</h2>
+                <p className="text-xs text-muted-foreground">
+                  {viewingBudget.corporateName} • CNPJ {formatCNPJ(viewingBudget.cnpj)}
+                </p>
+              </div>
+              <button type="button" onClick={() => setViewingBudget(null)}>
+                <X className="w-5 h-5 text-muted-foreground" />
+              </button>
+            </div>
+            <div className="p-5 overflow-y-auto space-y-4 text-xs">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div>
+                  <span className="text-muted-foreground block">Status</span>
+                  <Badge variant="secondary">{viewingBudget.status}</Badge>
+                </div>
+                <div>
+                  <span className="text-muted-foreground block">Prazo</span>
+                  <strong>{viewingBudget.paymentTermsDays} dias</strong>
+                </div>
+                <div>
+                  <span className="text-muted-foreground block">Vencimento</span>
+                  <strong>{viewingBudget.dueDate ? formatDate(viewingBudget.dueDate) : '—'}</strong>
+                </div>
+                <div>
+                  <span className="text-muted-foreground block">Total</span>
+                  <strong>{formatCurrencyBRL(viewingBudget.totalAmount)}</strong>
+                </div>
+              </div>
+
+              {viewingBudget.rejectionReason && (
+                <div className="p-3 rounded-lg bg-destructive/10 border border-destructive/30 text-destructive">
+                  <strong>Motivo da Rejeição:</strong> {viewingBudget.rejectionReason}
+                </div>
+              )}
+
+              {viewingBudget.invoicedOrderId && (
+                <div className="p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300">
+                  <strong>Pedido Faturado ID:</strong>{' '}
+                  <span className="font-mono">{viewingBudget.invoicedOrderId}</span>
+                </div>
+              )}
+
+              <div className="border border-border rounded-lg divide-y divide-border">
+                {(viewingBudget.items || []).map((it) => (
+                  <div key={it.id} className="p-2.5 flex justify-between gap-2">
+                    <div>
+                      <span className="font-mono text-primary mr-2">{it.skuCode}</span>
+                      <span>{it.productTitle}</span>
+                    </div>
+                    <span className="font-semibold shrink-0">
+                      {it.quantity} × {formatCurrencyBRL(it.unitPrice)} = {formatCurrencyBRL(it.total)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Rejeição */}
+      {rejectTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+          <form
+            onSubmit={handleConfirmReject}
+            className="bg-card border border-border w-full max-w-md rounded-2xl shadow-2xl p-5 space-y-4"
+          >
+            <h2 className="font-bold text-base">Rejeitar Orçamento {rejectTarget.budgetNumber}</h2>
+            <div className="space-y-1.5">
+              <Label className="text-xs">Motivo da Rejeição *</Label>
+              <Input
+                required
+                value={rejectReason}
+                onChange={(e) => setRejectReason(e.target.value)}
+                placeholder="Informe a justificativa..."
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="outline" onClick={() => setRejectTarget(null)}>
+                Cancelar
+              </Button>
+              <Button type="submit" variant="destructive">
+                Confirmar Rejeição
+              </Button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }
-

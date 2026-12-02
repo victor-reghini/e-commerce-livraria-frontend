@@ -130,23 +130,23 @@ src/
 
 ---
 
-### [ ] Sprint 5: Loja Pública — E-Commerce Headless SSR & Checkout
-- [ ] **Catálogo & Vitrine Pública (SSR / SEO)**:
-  - Vitrine com banners, carrosséis e busca com autocomplete em tempo real (`GET /api/v1/store/search?q={query}`).
-  - PDP detalhada por slug com variações de SKU (Brochura, Capa Dura, E-book), ficha técnica e estoque em tempo real.
-- [ ] **Carrinho & Simulador de Frete**:
-  - Carrinho desacoplado persistido via Zustand.
+### [x] Sprint 5: Loja Pública — E-Commerce Headless SSR & Checkout
+- [x] **Catálogo & Vitrine Pública (SSR / SEO)**:
+  - Vitrine com banners, filtros por categoria/abas e busca com autocomplete em tempo real (`GET /api/v1/store/search?q={query}`).
+  - PDP detalhada por slug com variações de SKU (Brochura, Capa Dura, E-book), ficha técnica, sumários PDF e estoque em tempo real (`/store/products/[slug]`).
+- [x] **Carrinho & Simulador de Frete**:
+  - Carrinho desacoplado persistido via Zustand (`src/lib/stores/cartStore.ts`) + gaveta lateral (`CartDrawer`).
   - Cotação multi-transportadora (Correios SEDEX/PAC e Melhor Envio) via `POST /api/v1/ecommerce/shipping/calculate`.
-- [ ] **Checkout Transparente Pagar.me V5**:
+- [x] **Checkout Transparente Pagar.me V5**:
   - PIX (QR Code e Copia e Cola com polling de confirmação).
-  - Cartão de Crédito (validação Luhn, detecção de bandeira e parcelamento).
+  - Cartão de Crédito (validação Luhn, detecção de bandeira e parcelamento em `src/lib/utils/cardValidation.ts`).
   - Boleto Bancário (linha digitável e download do PDF).
-- [ ] **Módulo B2B de Venda a Prazo / Orçamento Institucional**:
-  - Formulário para empresas (CNPJ, razão social, faturamento a prazo 30/60 dias).
+- [x] **Módulo B2B de Venda a Prazo / Orçamento Institucional**:
+  - Formulário para empresas (CNPJ, razão social, faturamento a prazo 15/30/45/60 dias) em `/admin/budgets`.
   - Aprovação administrativa (`POST /api/v1/budgets/{id}/approve`) com **Trava Visual de Inadimplência** (`422 Unprocessable Entity`).
   - Faturamento e conversão em pedido (`POST /api/v1/budgets/{id}/invoice`).
-- [ ] **Área do Cliente & Download Seguro de E-books**:
-  - Histórico de pedidos e download seguro de e-books com link pré-assinado temporário (`GET /api/v1/products/skus/{skuId}/download-ebook-url`).
+- [x] **Área do Cliente & Download Seguro de E-books**:
+  - Histórico de pedidos e biblioteca com download seguro de e-books via link pré-assinado temporário (`GET /api/v1/products/skus/{skuId}/download-ebook-url`) em `/store/account`.
 
 ---
 

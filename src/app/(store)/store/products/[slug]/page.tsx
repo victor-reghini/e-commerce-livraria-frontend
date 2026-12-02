@@ -1,0 +1,598 @@
+'use client';
+
+import React, { useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
+import { useParams, useRouter } from 'next/navigation';
+import { ecommerceApi } from '@/lib/api/ecommerce';
+import { useCartStore } from '@/lib/stores/cartStore';
+import { useAuthStore } from '@/lib/stores/authStore';
+import { useBrowsingHistoryStore } from '@/lib/stores/browsingHistoryStore';
+import {
+  BookCarouselShelf,
+  mapProductToCarouselItem,
+  type CarouselBookItem,
+} from '@/components/store/BookCarouselShelf';
+import { formatCEP, formatCurrencyBRL } from '@/lib/utils/formatters';
+import {
+  sanitizeCatalogingSheetText,
+  extractPreviewLinksFromCatalogingSheet,
+} from '@/lib/utils/catalogHelpers';
+import type { Product, Sku } from '@/types/catalog';
+import { Card, CardContent } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import {
+  ArrowLeft,
+  BookOpen,
+  ShoppingCart,
+  Zap,
+  Truck,
+  Paperclip,
+  RefreshCw,
+  CheckCircle2,
+  AlertCircle,
+  FileText,
+} from 'lucide-react';
+
+export default function ProductDetailPage() {
+  const params = useParams();
+  const router = useRouter();
+  const slug = String(params?.slug || '');
+
+  const { user } = useAuthStore();
+  const { addItem, calculateShipping, shippingQuotes, shippingZip, isLoading: shippingLoading } =
+    useCartStore();
+  const {
+    items: historyItems,
+    recordView,
+    removeItem: removeHistoryItem,
+    clearHistory,
+  } = useBrowsingHistoryStore();
+
+  const [mounted, setMounted] = useState(false);
+  const [product, setProduct] = useState<Product | null>(null);
+  const [selectedSku, setSelectedSku] = useState<Sku | null>(null);
+  const [selectedImageUrl, setSelectedImageUrl] = useState<string | null>(null);
+  const [relatedBooks, setRelatedBooks] = useState<CarouselBookItem[]>([]);
+  const [loadingRelated, setLoadingRelated] = useState(false);
+  const [zipInput, setZipInput] = useState(shippingZip || '');
+  const [isLoading, setIsLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  useEffect(() => {
+    if (!slug) return;
+    let active = true;
+    const loadProduct = async () => {
+      setIsLoading(true);
+      setErrorMsg(null);
+      try {
+        const data = await ecommerceApi.getStoreProductBySlug(slug);
+        if (!active) return;
+        setProduct(data);
+        const firstSku = data.skus?.[0] || null;
+        setSelectedSku(firstSku);
+        setSelectedImageUrl(data.coverUrl || firstSku?.coverUrl || null);
+      } catch {
+        if (!active) return;
+        setErrorMsg('Livro não encontrado ou indisponível no catálogo.');
+      } finally {
+        if (active) setIsLoading(false);
+      }
+    };
+    loadProduct();
+    return () => {
+      active = false;
+    };
+  }, [slug]);
+
+  useEffect(() => {
+    if (!product) {
+      setRelatedBooks([]);
+      return;
+    }
+
+    recordView(mapProductToCarouselItem(product));
+
+    let active = true;
+    const loadRelatedBooks = async () => {
+      setLoadingRelated(true);
+      try {
+        const candidates = new Map<string, Product>();
+        const categoryList = await ecommerceApi
+          .listStoreProducts({
+            categoryId: product.categoryId || undefined,
+            page: 0,
+            size: 16,
+          })
+          .catch(() => [] as Product[]);
+
+        for (const item of Array.isArray(categoryList) ? categoryList : []) {
+          if (item.id !== product.id) {
+            candidates.set(item.id, item);
+          }
+        }
+
+        if (candidates.size < 10) {
+          const fallbackList = await ecommerceApi
+            .listStoreProducts({ page: 0, size: 20 })
+            .catch(() => [] as Product[]);
+          for (const item of Array.isArray(fallbackList) ? fallbackList : []) {
+            if (item.id !== product.id && !candidates.has(item.id)) {
+              candidates.set(item.id, item);
+            }
+          }
+        }
+
+        const currentAuthorIds = new Set<string>([
+          ...(product.authorIds || []),
+          ...(product.authors || [])
+            .map((a) => a.authorId || a.id)
+            .filter((id): id is string => Boolean(id)),
+        ]);
+
+        const scored = Array.from(candidates.values())
+          .map((candidate) => {
+            let score = 0;
+            const candidateAuthorIds = new Set<string>([
+              ...(candidate.authorIds || []),
+              ...(candidate.authors || [])
+                .map((a) => a.authorId || a.id)
+                .filter((id): id is string => Boolean(id)),
+            ]);
+            for (const authorId of candidateAuthorIds) {
+              if (currentAuthorIds.has(authorId)) score += 4;
+            }
+            if (product.categoryId && candidate.categoryId === product.categoryId) {
+              score += 3;
+            }
+            if (product.publisherId && candidate.publisherId === product.publisherId) {
+              score += 1;
+            }
+            return { candidate, score };
+          })
+          .sort((a, b) => b.score - a.score)
+          .slice(0, 12)
+          .map(({ candidate }) => mapProductToCarouselItem(candidate));
+
+        if (active) setRelatedBooks(scored);
+      } finally {
+        if (active) setLoadingRelated(false);
+      }
+    };
+
+    loadRelatedBooks();
+    return () => {
+      active = false;
+    };
+  }, [product, recordView]);
+
+  const recentBooks = useMemo(
+    () => (product ? historyItems.filter((h) => h.id !== product.id) : historyItems),
+    [historyItems, product]
+  );
+
+  const gallery = useMemo(() => {
+    const skuImgs = selectedSku?.images || [];
+    if (skuImgs.length > 0) return skuImgs;
+    return product?.images || [];
+  }, [product, selectedSku]);
+
+  if (isLoading) {
+    return (
+      <div className="py-20 text-center text-muted-foreground text-sm">
+        <RefreshCw className="w-7 h-7 animate-spin mx-auto mb-2 text-primary" />
+        Carregando ficha do livro...
+      </div>
+    );
+  }
+
+  if (errorMsg || !product) {
+    return (
+      <div className="py-16 text-center space-y-4">
+        <AlertCircle className="w-10 h-10 text-destructive mx-auto" />
+        <p className="text-sm text-foreground font-medium">{errorMsg || 'Livro não encontrado.'}</p>
+        <Link href="/store">
+          <Button variant="outline" size="sm">
+            <ArrowLeft className="w-4 h-4 mr-1.5" />
+            Voltar para a Loja
+          </Button>
+        </Link>
+      </div>
+    );
+  }
+
+  const authorNames =
+    (product.authors || [])
+      .map((a) => a.authorName || a.name)
+      .filter(Boolean)
+      .join(', ') || 'EDUEM - Editora da UEM';
+
+  const regularPrice = selectedSku?.price || 0;
+  const promoPrice = selectedSku?.promotionalPrice;
+  const hasPromo =
+    promoPrice !== undefined && promoPrice !== null && promoPrice > 0 && promoPrice < regularPrice;
+  const effectivePrice = hasPromo ? promoPrice! : regularPrice;
+  const isEbook = Boolean(selectedSku?.isEbook || selectedSku?.ebookMetadata);
+  const availableStock = selectedSku?.availableStock ?? 0;
+  const canBuy = Boolean(selectedSku) && (isEbook || availableStock > 0);
+  const previewAttachments = (() => {
+    const map = new Map<string, { url: string; label: string; fileName?: string }>();
+    for (const att of selectedSku?.attachments || []) {
+      if (att.kind === 'PREVIEW_PDF' && att.url && !map.has(att.url)) {
+        map.set(att.url, {
+          url: att.url,
+          label: att.label || 'Sumário / Prévia (PDF)',
+          fileName: att.fileName,
+        });
+      }
+    }
+    for (const legacy of extractPreviewLinksFromCatalogingSheet(selectedSku?.catalogingSheetText)) {
+      if (!map.has(legacy.url)) {
+        map.set(legacy.url, {
+          url: legacy.url,
+          label: legacy.label,
+        });
+      }
+    }
+    return Array.from(map.values());
+  })();
+  const cleanCatalogingSheet = sanitizeCatalogingSheetText(selectedSku?.catalogingSheetText);
+
+  const handleAddToCart = async (goToCheckout = false) => {
+    if (!selectedSku) return;
+    await addItem(
+      {
+        skuId: selectedSku.id,
+        productId: product.id,
+        slug: product.slug,
+        skuCode: selectedSku.skuCode,
+        title: product.title,
+        coverUrl: selectedImageUrl || product.coverUrl || selectedSku.coverUrl,
+        bindingType: selectedSku.bindingType,
+        unitPrice: effectivePrice,
+        catalogPrice: hasPromo ? regularPrice : undefined,
+        maxStock: isEbook ? 99 : Math.max(1, availableStock),
+        isEbook,
+      },
+      user?.id
+    );
+    if (goToCheckout) {
+      router.push('/store/checkout');
+    }
+  };
+
+  const handleSimulateShipping = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedSku) return;
+    // Garante que haja ao menos 1 item para cotar o peso/frete
+    await ecommerceApi.addCartItem(selectedSku.id, 1, useCartStore.getState().sessionId, user?.id).catch(() => {});
+    await calculateShipping(zipInput, user?.id);
+  };
+
+  return (
+    <div className="space-y-8">
+      <div className="flex items-center gap-2 text-xs text-muted-foreground">
+        <Link href="/store" className="hover:text-primary inline-flex items-center gap-1">
+          <ArrowLeft className="w-3.5 h-3.5" />
+          Catálogo
+        </Link>
+        {product.categoryName && (
+          <>
+            <span>/</span>
+            <span className="text-foreground font-medium">{product.categoryName}</span>
+          </>
+        )}
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+        {/* Left: Cover & Gallery */}
+        <div className="lg:col-span-5 space-y-3">
+          <div className="aspect-[3/4] rounded-2xl border border-border bg-white dark:bg-zinc-900 overflow-hidden flex items-center justify-center p-4 shadow-sm">
+            {selectedImageUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={selectedImageUrl}
+                alt={product.title}
+                className="w-full h-full object-contain"
+              />
+            ) : (
+              <BookOpen className="w-20 h-20 text-muted-foreground opacity-30" />
+            )}
+          </div>
+
+          {gallery.length > 1 && (
+            <div className="flex gap-2 overflow-x-auto pb-1">
+              {gallery.map((img) => (
+                <button
+                  key={img.id}
+                  type="button"
+                  onClick={() => setSelectedImageUrl(img.imageUrl)}
+                  className={`w-16 h-20 rounded-lg border overflow-hidden shrink-0 bg-white dark:bg-zinc-900 ${
+                    selectedImageUrl === img.imageUrl
+                      ? 'border-primary ring-2 ring-primary/30'
+                      : 'border-border'
+                  }`}
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={img.imageUrl} alt={product.title} className="w-full h-full object-cover" />
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Right: Metadata, Formats, Price, Shipping & Buy */}
+        <div className="lg:col-span-7 space-y-6">
+          <div className="space-y-2">
+            {product.subtitle && (
+              <Badge variant="secondary" className="text-xs">
+                {product.subtitle}
+              </Badge>
+            )}
+            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-foreground">
+              {product.title}
+            </h1>
+            <p className="text-sm text-muted-foreground">
+              Por <strong className="text-foreground">{authorNames}</strong> •{' '}
+              {product.publisherName || 'EDUEM - Editora da UEM'}
+            </p>
+          </div>
+
+          {/* SKU Selector */}
+          {product.skus.length > 0 && (
+            <div className="space-y-2">
+              <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                Formato / Variação
+              </span>
+              <div className="flex flex-wrap gap-2">
+                {product.skus.map((sku) => {
+                  const active = selectedSku?.id === sku.id;
+                  const skuHasPromo =
+                    sku.promotionalPrice !== undefined &&
+                    sku.promotionalPrice !== null &&
+                    sku.promotionalPrice > 0 &&
+                    sku.promotionalPrice < sku.price;
+                  const skuFinalPrice = skuHasPromo ? sku.promotionalPrice! : sku.price;
+
+                  return (
+                    <button
+                      key={sku.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedSku(sku);
+                        if (sku.coverUrl) setSelectedImageUrl(sku.coverUrl);
+                      }}
+                      className={`px-3.5 py-2 rounded-xl border text-left text-xs transition-all ${
+                        active
+                          ? 'border-primary bg-primary/10 ring-1 ring-primary'
+                          : 'border-border bg-card hover:bg-muted/50'
+                      }`}
+                    >
+                      <div className="font-semibold text-foreground flex items-center gap-1.5">
+                        {sku.bindingType === 'DIGITAL_EBOOK' ? 'E-book Digital' : sku.bindingType}
+                        {sku.ebookMetadata && (
+                          <Badge variant="secondary" className="text-[9px] py-0 px-1">
+                            {sku.ebookMetadata.fileFormat}
+                          </Badge>
+                        )}
+                      </div>
+                      <div className="text-primary font-bold mt-0.5">
+                        {skuFinalPrice > 0 ? formatCurrencyBRL(skuFinalPrice) : 'Gratuito'}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Price & Stock Card */}
+          <Card>
+            <CardContent className="p-5 space-y-4">
+              <div className="flex flex-wrap items-end justify-between gap-4">
+                <div>
+                  {hasPromo && (
+                    <span className="text-sm text-muted-foreground line-through block">
+                      Preço de capa: {formatCurrencyBRL(regularPrice)}
+                    </span>
+                  )}
+                  <div className="text-3xl font-extrabold text-foreground">
+                    {effectivePrice > 0 ? formatCurrencyBRL(effectivePrice) : 'Gratuito'}
+                  </div>
+                </div>
+
+                <div className="text-xs">
+                  {isEbook ? (
+                    <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30 gap-1">
+                      <FileText className="w-3.5 h-3.5" />
+                      Download imediato ({selectedSku?.ebookMetadata?.fileFormat || 'Digital'})
+                    </Badge>
+                  ) : availableStock > 0 ? (
+                    <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30 gap-1">
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      {availableStock} unidade(s) em estoque
+                    </Badge>
+                  ) : (
+                    <Badge variant="destructive">Indisponível no estoque</Badge>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex flex-col sm:flex-row gap-3">
+                <Button
+                  className="flex-1"
+                  disabled={!canBuy}
+                  onClick={() => handleAddToCart(false)}
+                >
+                  <ShoppingCart className="w-4 h-4 mr-2" />
+                  Adicionar ao Carrinho
+                </Button>
+                <Button
+                  variant="secondary"
+                  className="flex-1"
+                  disabled={!canBuy}
+                  onClick={() => handleAddToCart(true)}
+                >
+                  <Zap className="w-4 h-4 mr-2" />
+                  Comprar Agora
+                </Button>
+              </div>
+
+              {previewAttachments.length > 0 && (
+                <div className="pt-2 border-t border-border flex flex-wrap gap-2">
+                  {previewAttachments.map((att) => (
+                    <a
+                      key={att.url}
+                      href={att.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      title={att.fileName || att.label}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-primary/25 bg-primary/5 hover:bg-primary/10 px-3 py-1.5 text-xs text-primary font-medium transition-colors"
+                    >
+                      <Paperclip className="w-3.5 h-3.5" />
+                      Visualizar {att.label}
+                    </a>
+                  ))}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* Shipping Simulator */}
+          {!isEbook && (
+            <Card>
+              <CardContent className="p-4 space-y-3">
+                <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
+                  <Truck className="w-4 h-4 text-primary" />
+                  Calcular Frete e Prazo de Entrega
+                </div>
+                <form onSubmit={handleSimulateShipping} className="flex gap-2">
+                  <Input
+                    value={zipInput}
+                    onChange={(e) => setZipInput(formatCEP(e.target.value))}
+                    placeholder="Digite seu CEP (00000-000)"
+                    className="h-9 text-xs font-mono max-w-xs"
+                    maxLength={9}
+                  />
+                  <Button type="submit" size="sm" variant="outline" isLoading={shippingLoading}>
+                    Simular
+                  </Button>
+                </form>
+                {shippingQuotes.length > 0 && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {shippingQuotes
+                      .filter((q) => q.available)
+                      .map((q) => (
+                        <div
+                          key={`${q.carrier}-${q.service}`}
+                          className="p-2.5 rounded-lg border border-border bg-muted/30 text-xs flex justify-between items-center"
+                        >
+                          <div>
+                            <div className="font-semibold">{q.name}</div>
+                            <div className="text-[11px] text-muted-foreground">
+                              {q.deliveryDays === 0 ? 'Imediato' : `${q.deliveryDays} dia(s) úteis`}
+                            </div>
+                          </div>
+                          <span className="font-bold">
+                            {q.price === 0 ? 'Grátis' : formatCurrencyBRL(q.price)}
+                          </span>
+                        </div>
+                      ))}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          )}
+
+          {/* Synopsis & Technical Specs */}
+          {product.synopsis && (
+            <div className="space-y-2">
+              <h2 className="text-base font-bold text-foreground">Sinopse</h2>
+              <p className="text-sm text-muted-foreground whitespace-pre-line leading-relaxed">
+                {product.synopsis}
+              </p>
+            </div>
+          )}
+
+          {selectedSku && (
+            <Card>
+              <CardContent className="p-5 space-y-3">
+                <h2 className="text-sm font-bold uppercase tracking-wider text-foreground">
+                  Ficha Técnica
+                </h2>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
+                  <div>
+                    <span className="text-muted-foreground block">Código SKU</span>
+                    <span className="font-mono font-semibold">{selectedSku.skuCode}</span>
+                  </div>
+                  {selectedSku.isbn && (
+                    <div>
+                      <span className="text-muted-foreground block">ISBN</span>
+                      <span className="font-mono font-semibold">{selectedSku.isbn}</span>
+                    </div>
+                  )}
+                  <div>
+                    <span className="text-muted-foreground block">Encadernação</span>
+                    <span className="font-semibold">{selectedSku.bindingType}</span>
+                  </div>
+                  {selectedSku.editionYear && (
+                    <div>
+                      <span className="text-muted-foreground block">Ano</span>
+                      <span className="font-semibold">{selectedSku.editionYear}</span>
+                    </div>
+                  )}
+                  {selectedSku.pages && (
+                    <div>
+                      <span className="text-muted-foreground block">Páginas</span>
+                      <span className="font-semibold">{selectedSku.pages} p.</span>
+                    </div>
+                  )}
+                  {selectedSku.weightGrams > 0 && (
+                    <div>
+                      <span className="text-muted-foreground block">Peso</span>
+                      <span className="font-semibold">{selectedSku.weightGrams} g</span>
+                    </div>
+                  )}
+                </div>
+
+                {cleanCatalogingSheet && (
+                  <div className="pt-3 border-t border-border text-xs text-muted-foreground whitespace-pre-line">
+                    {cleanCatalogingSheet}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          )}
+        </div>
+      </div>
+
+      {/* Related Books & Browsing History Carousels */}
+      {(loadingRelated || relatedBooks.length > 0 || (mounted && recentBooks.length > 0)) && (
+        <div className="pt-8 border-t border-border space-y-10">
+          <BookCarouselShelf
+            variant="detailed"
+            title="Livros relacionados a este item"
+            items={relatedBooks}
+            isLoading={loadingRelated}
+          />
+
+          {mounted && recentBooks.length > 0 && (
+            <BookCarouselShelf
+              variant="compact"
+              title="Seu histórico de navegação"
+              items={recentBooks}
+              actionLabel="Limpar histórico"
+              onActionClick={clearHistory}
+              onRemoveItem={removeHistoryItem}
+            />
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
