@@ -5,16 +5,20 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { ecommerceApi } from '@/lib/api/ecommerce';
 import { taxonomyApi } from '@/lib/api/taxonomy';
+import { settingsApi } from '@/lib/api/settings';
 import { useCartStore } from '@/lib/stores/cartStore';
 import { useAuthStore } from '@/lib/stores/authStore';
 import { useBrowsingHistoryStore } from '@/lib/stores/browsingHistoryStore';
 import { BookCarouselShelf } from '@/components/store/BookCarouselShelf';
 import { formatCurrencyBRL } from '@/lib/utils/formatters';
 import type { Category, Product } from '@/types/catalog';
+import type { StoreBanner } from '@/types/settings';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Pagination, usePagination } from '@/components/ui/pagination';
+import { BookGridSkeleton, StorefrontPageSkeleton } from '@/components/ui/skeleton';
 import {
   Sparkles,
   BookOpen,
@@ -22,8 +26,9 @@ import {
   Search,
   FileText,
   Paperclip,
-  RefreshCw,
   Tag,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 
 type QuickTab = 'ALL' | 'PROMOS' | 'EBOOKS';
@@ -31,6 +36,9 @@ type QuickTab = 'ALL' | 'PROMOS' | 'EBOOKS';
 function StoreCatalogContent() {
   const searchParams = useSearchParams();
   const initialQuery = searchParams.get('q') || '';
+  const initialTabParam = searchParams.get('tab');
+  const resolvedInitialTab: QuickTab =
+    initialTabParam === 'PROMOS' || initialTabParam === 'EBOOKS' ? initialTabParam : 'ALL';
 
   const { user } = useAuthStore();
   const { addItem } = useCartStore();
@@ -41,16 +49,36 @@ function StoreCatalogContent() {
   } = useBrowsingHistoryStore();
 
   const [mounted, setMounted] = useState(false);
+  const [banners, setBanners] = useState<StoreBanner[]>([]);
+  const [bannerIndex, setBannerIndex] = useState(0);
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState(initialQuery);
   const [selectedCategoryId, setSelectedCategoryId] = useState('');
-  const [quickTab, setQuickTab] = useState<QuickTab>('ALL');
+  const [quickTab, setQuickTab] = useState<QuickTab>(resolvedInitialTab);
 
   useEffect(() => {
     setMounted(true);
+    settingsApi
+      .getPublicStoreBanners()
+      .then((list) => setBanners(list))
+      .catch(() => setBanners([]));
   }, []);
+
+  useEffect(() => {
+    if (initialTabParam === 'PROMOS' || initialTabParam === 'EBOOKS') {
+      setQuickTab(initialTabParam);
+    }
+  }, [initialTabParam]);
+
+  useEffect(() => {
+    if (banners.length <= 1) return;
+    const timer = setInterval(() => {
+      setBannerIndex((prev) => (prev + 1) % banners.length);
+    }, 6000);
+    return () => clearInterval(timer);
+  }, [banners.length]);
 
   const fetchCatalog = async (query: string, categoryId: string) => {
     setIsLoading(true);
@@ -59,7 +87,7 @@ function StoreCatalogContent() {
         query,
         categoryId: categoryId || undefined,
         page: 0,
-        size: 60,
+        size: 500,
       });
       setProducts(Array.isArray(list) ? list : []);
     } catch {
@@ -102,6 +130,16 @@ function StoreCatalogContent() {
     return products;
   }, [products, quickTab]);
 
+  const {
+    page: catalogPage,
+    setPage: setCatalogPage,
+    pageSize: catalogPageSize,
+    setPageSize: setCatalogPageSize,
+    totalItems: catalogTotalItems,
+    totalPages: catalogTotalPages,
+    paginatedItems: paginatedProducts,
+  } = usePagination(visibleProducts, 16);
+
   const handleAddProduct = async (book: Product) => {
     const sku = book.skus?.[0];
     if (!sku) return;
@@ -133,53 +171,193 @@ function StoreCatalogContent() {
 
   return (
     <div className="space-y-8">
-      {/* Hero Banner */}
-      <div className="rounded-2xl bg-gradient-to-r from-primary to-primary/80 text-primary-foreground p-8 sm:p-12 shadow-lg flex flex-col md:flex-row items-center justify-between gap-6">
-        <div className="space-y-3 max-w-xl text-center md:text-left">
-          <Badge variant="secondary" className="text-xs bg-white/20 text-white hover:bg-white/30">
-            <Sparkles className="w-3 h-3 mr-1" />
-            Acervo Livraria EDUEM
-          </Badge>
-          <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight">
-            Livros físicos, edições digitais e pesquisas acadêmicas
-          </h1>
-          <p className="text-sm opacity-90">
-            Cotações de frete em tempo real via Correios/Melhor Envio, checkout transparente e e-books disponíveis na hora.
-          </p>
-          <div className="flex flex-wrap gap-2 justify-center md:justify-start pt-1">
-            <Button
-              size="sm"
-              variant={quickTab === 'PROMOS' ? 'secondary' : 'outline'}
-              onClick={() => setQuickTab('PROMOS')}
-              className={
-                quickTab === 'PROMOS'
-                  ? 'text-xs'
-                  : 'text-xs bg-white/10 border-white/30 text-white hover:bg-white/20'
-              }
+      {/* Hero Banner / Carrossel Dinâmico de Banners */}
+      {banners.length > 0 ? (
+        (() => {
+          const activeBanner = banners[bannerIndex % banners.length];
+          const hasTitle = Boolean(activeBanner.title?.trim());
+          const hasSubtitle = Boolean(activeBanner.subtitle?.trim());
+          const hasBadge = Boolean(activeBanner.badgeText?.trim());
+          const hasCtaLabel = Boolean(activeBanner.ctaLabel?.trim());
+          const hasTextContent = hasTitle || hasSubtitle || hasBadge || hasCtaLabel;
+          const isImageOnly = Boolean(activeBanner.imageUrl) && !hasTextContent;
+          const bannerHref = activeBanner.ctaHref?.trim() || '';
+          const isExternalHref = /^https?:\/\//i.test(bannerHref);
+
+          return (
+            <div
+              className={`rounded-2xl shadow-lg relative overflow-hidden min-h-[240px] sm:min-h-[280px] flex flex-col md:flex-row items-center justify-between gap-6 transition-all ${
+                isImageOnly ? '' : 'p-8 sm:p-12'
+              }`}
+              style={{
+                backgroundColor: activeBanner.backgroundColor || '#1d4ed8',
+                color: activeBanner.textColor || '#ffffff',
+              }}
             >
-              <Tag className="w-3.5 h-3.5 mr-1" />
-              Ofertas & Promoções
-            </Button>
-            <Button
-              size="sm"
-              variant={quickTab === 'EBOOKS' ? 'secondary' : 'outline'}
-              onClick={() => setQuickTab('EBOOKS')}
-              className={
-                quickTab === 'EBOOKS'
-                  ? 'text-xs'
-                  : 'text-xs bg-white/10 border-white/30 text-white hover:bg-white/20'
-              }
-            >
-              <FileText className="w-3.5 h-3.5 mr-1" />
-              E-books Digitais
-            </Button>
+              {activeBanner.imageUrl && (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={activeBanner.imageUrl}
+                  alt={activeBanner.title?.trim() || 'Banner promocional'}
+                  className="absolute inset-0 w-full h-full object-cover"
+                />
+              )}
+              {activeBanner.imageUrl && hasTextContent && (
+                <div className="absolute inset-0 bg-gradient-to-r from-black/75 via-black/45 to-black/20" />
+              )}
+
+              {bannerHref && !hasCtaLabel &&
+                (isExternalHref ? (
+                  <a
+                    href={bannerHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={activeBanner.title?.trim() || 'Abrir destaque'}
+                    className="absolute inset-0 z-10"
+                  />
+                ) : (
+                  <Link
+                    href={bannerHref}
+                    aria-label={activeBanner.title?.trim() || 'Abrir destaque'}
+                    className="absolute inset-0 z-10"
+                  />
+                ))}
+
+              {hasTextContent && (
+                <div className="relative z-10 space-y-3 max-w-xl text-center md:text-left">
+                  {hasBadge && (
+                    <Badge variant="secondary" className="text-xs bg-white/20 text-white hover:bg-white/30">
+                      <Sparkles className="w-3 h-3 mr-1" />
+                      {activeBanner.badgeText}
+                    </Badge>
+                  )}
+                  {hasTitle && (
+                    <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight">
+                      {activeBanner.title}
+                    </h1>
+                  )}
+                  {hasSubtitle && (
+                    <p className="text-sm opacity-90">{activeBanner.subtitle}</p>
+                  )}
+                  {hasCtaLabel && (
+                    <div className="flex flex-wrap gap-2 justify-center md:justify-start pt-1">
+                      {bannerHref ? (
+                        isExternalHref ? (
+                          <a href={bannerHref} target="_blank" rel="noopener noreferrer">
+                            <Button size="sm" variant="secondary" className="text-xs font-semibold">
+                              {activeBanner.ctaLabel}
+                            </Button>
+                          </a>
+                        ) : (
+                          <Link href={bannerHref}>
+                            <Button size="sm" variant="secondary" className="text-xs font-semibold">
+                              {activeBanner.ctaLabel}
+                            </Button>
+                          </Link>
+                        )
+                      ) : (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="secondary"
+                          className="text-xs font-semibold cursor-default"
+                        >
+                          {activeBanner.ctaLabel}
+                        </Button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {banners.length > 1 && (
+                <>
+                  <button
+                    type="button"
+                    aria-label="Banner anterior"
+                    onClick={() =>
+                      setBannerIndex((prev) => (prev - 1 + banners.length) % banners.length)
+                    }
+                    className="hidden sm:flex items-center justify-center w-9 h-9 rounded-full bg-black/35 hover:bg-black/55 text-white absolute left-3 top-1/2 -translate-y-1/2 z-20 cursor-pointer"
+                  >
+                    <ChevronLeft className="w-5 h-5" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Próximo banner"
+                    onClick={() => setBannerIndex((prev) => (prev + 1) % banners.length)}
+                    className="hidden sm:flex items-center justify-center w-9 h-9 rounded-full bg-black/35 hover:bg-black/55 text-white absolute right-3 top-1/2 -translate-y-1/2 z-20 cursor-pointer"
+                  >
+                    <ChevronRight className="w-5 h-5" />
+                  </button>
+                  <div className="flex gap-1.5 absolute bottom-3 left-1/2 -translate-x-1/2 z-20">
+                    {banners.map((b, i) => (
+                      <button
+                        key={b.id}
+                        type="button"
+                        aria-label={`Ir para banner ${i + 1}`}
+                        onClick={() => setBannerIndex(i)}
+                        className={`h-2 rounded-full transition-all cursor-pointer ${
+                          i === bannerIndex % banners.length
+                            ? 'w-6 bg-white'
+                            : 'w-2 bg-white/50 hover:bg-white/80'
+                        }`}
+                      />
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
+          );
+        })()
+      ) : (
+        <div className="rounded-2xl bg-gradient-to-r from-primary to-primary/80 text-primary-foreground p-8 sm:p-12 shadow-lg flex flex-col md:flex-row items-center justify-between gap-6">
+          <div className="space-y-3 max-w-xl text-center md:text-left">
+            <Badge variant="secondary" className="text-xs bg-white/20 text-white hover:bg-white/30">
+              <Sparkles className="w-3 h-3 mr-1" />
+              Acervo Livraria EDUEM
+            </Badge>
+            <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight">
+              Livros físicos, edições digitais e pesquisas acadêmicas
+            </h1>
+            <p className="text-sm opacity-90">
+              Cotações de frete em tempo real via Correios/Melhor Envio, checkout transparente e e-books disponíveis na hora.
+            </p>
+            <div className="flex flex-wrap gap-2 justify-center md:justify-start pt-1">
+              <Button
+                size="sm"
+                variant={quickTab === 'PROMOS' ? 'secondary' : 'outline'}
+                onClick={() => setQuickTab('PROMOS')}
+                className={
+                  quickTab === 'PROMOS'
+                    ? 'text-xs'
+                    : 'text-xs bg-white/10 border-white/30 text-white hover:bg-white/20'
+                }
+              >
+                <Tag className="w-3.5 h-3.5 mr-1" />
+                Ofertas & Promoções
+              </Button>
+              <Button
+                size="sm"
+                variant={quickTab === 'EBOOKS' ? 'secondary' : 'outline'}
+                onClick={() => setQuickTab('EBOOKS')}
+                className={
+                  quickTab === 'EBOOKS'
+                    ? 'text-xs'
+                    : 'text-xs bg-white/10 border-white/30 text-white hover:bg-white/20'
+                }
+              >
+                <FileText className="w-3.5 h-3.5 mr-1" />
+                E-books Digitais
+              </Button>
+            </div>
+          </div>
+          <div className="p-6 bg-white/10 backdrop-blur-md rounded-2xl border border-white/20 flex flex-col items-center">
+            <BookOpen className="w-16 h-16 mb-2" />
+            <span className="text-xs font-semibold uppercase tracking-wider">Catálogo Online</span>
           </div>
         </div>
-        <div className="p-6 bg-white/10 backdrop-blur-md rounded-2xl border border-white/20 flex flex-col items-center">
-          <BookOpen className="w-16 h-16 mb-2" />
-          <span className="text-xs font-semibold uppercase tracking-wider">Catálogo Online</span>
-        </div>
-      </div>
+      )}
 
       {/* Filters & Header */}
       <div className="space-y-4">
@@ -237,17 +415,14 @@ function StoreCatalogContent() {
 
         {/* Product Grid */}
         {isLoading ? (
-          <div className="py-16 text-center text-muted-foreground text-sm">
-            <RefreshCw className="w-6 h-6 animate-spin mx-auto mb-2 text-primary" />
-            Carregando livros...
-          </div>
+          <BookGridSkeleton count={8} />
         ) : visibleProducts.length === 0 ? (
           <div className="py-12 text-center text-muted-foreground text-sm border border-dashed border-border rounded-xl">
             Nenhum livro encontrado para os filtros atuais.
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-            {visibleProducts.map((book) => {
+            {paginatedProducts.map((book) => {
               const primarySku = book.skus?.[0];
               const coverUrl = book.coverUrl || primarySku?.coverUrl;
               const authorNames =
@@ -353,6 +528,26 @@ function StoreCatalogContent() {
             })}
           </div>
         )}
+
+        {!isLoading && visibleProducts.length > 0 && (
+          <div className="rounded-xl border border-border bg-card overflow-hidden">
+            <Pagination
+              page={catalogPage}
+              totalPages={catalogTotalPages}
+              totalItems={catalogTotalItems}
+              pageSize={catalogPageSize}
+              onPageChange={(next) => {
+                setCatalogPage(next);
+                if (typeof window !== 'undefined') {
+                  window.scrollTo({ top: 280, behavior: 'smooth' });
+                }
+              }}
+              onPageSizeChange={setCatalogPageSize}
+              pageSizeOptions={[12, 16, 24, 48]}
+              className="border-t-0"
+            />
+          </div>
+        )}
       </div>
 
       {mounted && historyItems.length > 0 && (
@@ -373,14 +568,7 @@ function StoreCatalogContent() {
 
 export default function StoreHomePage() {
   return (
-    <Suspense
-      fallback={
-        <div className="py-16 text-center text-muted-foreground text-sm">
-          <RefreshCw className="w-6 h-6 animate-spin mx-auto mb-2 text-primary" />
-          Carregando loja...
-        </div>
-      }
-    >
+    <Suspense fallback={<StorefrontPageSkeleton />}>
       <StoreCatalogContent />
     </Suspense>
   );

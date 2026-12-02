@@ -10,6 +10,7 @@ import { Input } from '@/components/ui/input';
 import { CurrencyInput } from '@/components/ui/currency-input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
+import { Pagination, usePagination } from '@/components/ui/pagination';
 import {
   Coins,
   PlusCircle,
@@ -69,6 +70,26 @@ export function PdvShiftTab({
   const [closeNotes, setCloseNotes] = useState('');
   const [isClosing, setIsClosing] = useState(false);
   const [lastClosedShift, setLastClosedShift] = useState<CashShift | null>(null);
+
+  const {
+    page: salesPage,
+    setPage: setSalesPage,
+    pageSize: salesPageSize,
+    setPageSize: setSalesPageSize,
+    totalItems: salesTotalItems,
+    totalPages: salesTotalPages,
+    paginatedItems: paginatedSales,
+  } = usePagination(recentSales, 10);
+
+  const {
+    page: shiftsPage,
+    setPage: setShiftsPage,
+    pageSize: shiftsPageSize,
+    setPageSize: setShiftsPageSize,
+    totalItems: shiftsTotalItems,
+    totalPages: shiftsTotalPages,
+    paginatedItems: paginatedShifts,
+  } = usePagination(shiftHistory, 10);
 
   const handleOpenShift = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -374,7 +395,7 @@ export function PdvShiftTab({
                   </td>
                 </tr>
               ) : (
-                recentSales.map((s) => (
+                paginatedSales.map((s) => (
                   <tr key={s.id}>
                     <td className="py-2.5 pr-3 font-mono text-blue-400">{s.saleNumber}</td>
                     <td className="py-2.5 pr-3 text-slate-300">{formatDate(s.createdAt, true)}</td>
@@ -416,6 +437,16 @@ export function PdvShiftTab({
             </tbody>
           </table>
         </div>
+        <Pagination
+          variant="dark"
+          page={salesPage}
+          totalPages={salesTotalPages}
+          totalItems={salesTotalItems}
+          pageSize={salesPageSize}
+          onPageChange={setSalesPage}
+          onPageSizeChange={setSalesPageSize}
+          pageSizeOptions={[10, 20, 50]}
+        />
       </div>
 
       {/* Shift History */}
@@ -435,7 +466,7 @@ export function PdvShiftTab({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800">
-                {shiftHistory.map((sh) => (
+                {paginatedShifts.map((sh) => (
                   <tr key={sh.id}>
                     <td className="py-2 font-mono">{sh.shiftNumber}</td>
                     <td className="py-2">{sh.status}</td>
@@ -456,6 +487,16 @@ export function PdvShiftTab({
               </tbody>
             </table>
           </div>
+          <Pagination
+            variant="dark"
+            page={shiftsPage}
+            totalPages={shiftsTotalPages}
+            totalItems={shiftsTotalItems}
+            pageSize={shiftsPageSize}
+            onPageChange={setShiftsPage}
+            onPageSizeChange={setShiftsPageSize}
+            pageSizeOptions={[10, 20, 50]}
+          />
         </div>
       )}
 

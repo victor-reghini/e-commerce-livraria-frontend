@@ -8,6 +8,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
+import { Pagination, usePagination } from '@/components/ui/pagination';
+import { TableRowsSkeleton } from '@/components/ui/skeleton';
 import {
   Tags,
   BookUser,
@@ -185,6 +187,12 @@ export default function TaxonomyPage() {
     p.name.toLowerCase().includes(searchQuery.toLowerCase())
   );
 
+  const catPag = usePagination(filteredCategories, 20);
+  const autPag = usePagination(filteredAuthors, 20);
+  const pubPag = usePagination(filteredPublishers, 20);
+  const activePag =
+    activeTab === 'categories' ? catPag : activeTab === 'authors' ? autPag : pubPag;
+
   return (
     <div className="space-y-6">
       {/* Top Header */}
@@ -288,14 +296,9 @@ export default function TaxonomyPage() {
               </thead>
               <tbody className="divide-y divide-border">
                 {isLoading ? (
-                  <tr>
-                    <td colSpan={5} className="px-6 py-12 text-center text-muted-foreground">
-                      <RefreshCw className="w-6 h-6 animate-spin mx-auto mb-2 text-primary" />
-                      Carregando dados de taxonomia...
-                    </td>
-                  </tr>
+                  <TableRowsSkeleton rows={6} columns={5} />
                 ) : activeTab === 'categories' ? (
-                  filteredCategories.map((item) => (
+                  catPag.paginatedItems.map((item) => (
                     <tr key={item.id} className="hover:bg-muted/30">
                       <td className="px-6 py-4 font-medium text-foreground">{item.name}</td>
                       <td className="px-6 py-4 font-mono text-xs text-muted-foreground">{item.slug}</td>
@@ -318,7 +321,7 @@ export default function TaxonomyPage() {
                     </tr>
                   ))
                 ) : activeTab === 'authors' ? (
-                  filteredAuthors.map((item) => (
+                  autPag.paginatedItems.map((item) => (
                     <tr key={item.id} className="hover:bg-muted/30">
                       <td className="px-6 py-4 font-medium text-foreground">{item.name}</td>
                       <td className="px-6 py-4 text-xs text-muted-foreground">{item.nationality || '-'}</td>
@@ -341,7 +344,7 @@ export default function TaxonomyPage() {
                     </tr>
                   ))
                 ) : (
-                  filteredPublishers.map((item) => (
+                  pubPag.paginatedItems.map((item) => (
                     <tr key={item.id} className="hover:bg-muted/30">
                       <td className="px-6 py-4 font-medium text-foreground">{item.name}</td>
                       <td className="px-6 py-4 font-mono text-xs text-muted-foreground">{item.cnpj || '-'}</td>
@@ -376,6 +379,15 @@ export default function TaxonomyPage() {
             </table>
           </div>
         </CardContent>
+        <Pagination
+          page={activePag.page}
+          totalPages={activePag.totalPages}
+          totalItems={activePag.totalItems}
+          pageSize={activePag.pageSize}
+          onPageChange={activePag.setPage}
+          onPageSizeChange={activePag.setPageSize}
+          pageSizeOptions={[10, 20, 50]}
+        />
       </Card>
 
       {/* Modal de Criação / Edição */}

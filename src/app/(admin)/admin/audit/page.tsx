@@ -19,6 +19,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { TableCardSkeleton } from '@/components/ui/skeleton';
 import {
   Activity,
   ChevronLeft,
@@ -343,10 +344,7 @@ export default function AuditAdminPage() {
           <Card>
             <CardContent className="p-0 overflow-x-auto">
               {loadingLogs ? (
-                <div className="p-10 text-center text-xs text-muted-foreground">
-                  <RefreshCw className="w-5 h-5 animate-spin mx-auto mb-2 text-primary" />
-                  Consultando trilha de auditoria...
-                </div>
+                <TableCardSkeleton rows={8} columns={6} />
               ) : visibleLogs.length === 0 ? (
                 <div className="p-10 text-center text-xs text-muted-foreground">
                   Nenhum evento de auditoria encontrado para os filtros selecionados.

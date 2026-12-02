@@ -13,6 +13,8 @@ import { Input } from '@/components/ui/input';
 import { CurrencyInput } from '@/components/ui/currency-input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
+import { Pagination, usePagination } from '@/components/ui/pagination';
+import { PdvProductGridSkeleton } from '@/components/ui/skeleton';
 import {
   Camera,
   Search,
@@ -34,6 +36,7 @@ interface PdvTerminalTabProps {
   isOnline: boolean;
   isEventLocation: boolean;
   catalogItems: LocalCatalogItem[];
+  isLoadingCatalog?: boolean;
   currentShift: CashShift | null;
   onSaleCompleted: () => void;
   onError: (msg: string) => void;
@@ -68,6 +71,7 @@ export function PdvTerminalTab({
   isOnline,
   isEventLocation,
   catalogItems,
+  isLoadingCatalog = false,
   currentShift,
   onSaleCompleted,
   onError,
@@ -119,9 +123,18 @@ export function PdvTerminalTab({
           (item.ean || '').toLowerCase().includes(q) ||
           (item.isbn || '').toLowerCase().includes(q)
         );
-      })
-      .slice(0, 60);
+      });
   }, [catalogItems, query]);
+
+  const {
+    page: pdvPage,
+    setPage: setPdvPage,
+    pageSize: pdvPageSize,
+    setPageSize: setPdvPageSize,
+    totalItems: pdvTotalItems,
+    totalPages: pdvTotalPages,
+    paginatedItems: paginatedCatalog,
+  } = usePagination(filteredCatalog, 12);
 
   const addToCart = (item: LocalCatalogItem) => {
     if (item.stock <= 0) {
@@ -446,12 +459,14 @@ export function PdvTerminalTab({
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-[560px] overflow-y-auto pr-1">
-          {filteredCatalog.length === 0 ? (
+          {isLoadingCatalog && catalogItems.length === 0 ? (
+            <PdvProductGridSkeleton count={6} />
+          ) : filteredCatalog.length === 0 ? (
             <div className="sm:col-span-2 p-8 text-center rounded-2xl bg-slate-800/40 border border-slate-700 text-slate-400 text-xs">
               Nenhum produto com saldo em estoque encontrado para esta busca.
             </div>
           ) : (
-            filteredCatalog.map((item) => {
+            paginatedCatalog.map((item) => {
               const basePrice = item.catalogPrice ?? item.price;
               const hasPromo = basePrice > 0 ? item.price !== basePrice : item.price > 0 && item.catalogPrice !== undefined;
               const discountPct =
@@ -544,6 +559,22 @@ export function PdvTerminalTab({
             })
           )}
         </div>
+
+        {filteredCatalog.length > 0 && (
+          <div className="rounded-xl bg-slate-800/60 border border-slate-700 overflow-hidden">
+            <Pagination
+              variant="dark"
+              page={pdvPage}
+              totalPages={pdvTotalPages}
+              totalItems={pdvTotalItems}
+              pageSize={pdvPageSize}
+              onPageChange={setPdvPage}
+              onPageSizeChange={setPdvPageSize}
+              pageSizeOptions={[12, 24, 36]}
+              className="border-t-0"
+            />
+          </div>
+        )}
       </div>
 
       {/* Right: Active Cart & Checkout */}

@@ -7,6 +7,16 @@ e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ---
 
+## [1.5.1] - 2026-12-02
+
+### Adicionado
+- **Revisão do Sistema — 5 Novos Menus Administrativos & Backend Integrado**:
+  - **Gestão de Pedidos (`/admin/orders`)**: KPIs, busca, filtros por status, detalhes de itens/pagamentos, emissão de NF-e, despacho com código de rastreio, confirmação de entrega e cancelamento com estorno.
+  - **Configuração de Frete & Correios (`/admin/shipping`)**: CEP de origem, credenciais Correios (SEDEX, PAC e Impresso Módico para livros), Melhor Envio, retirada no balcão, regra de frete grátis e simulador de cotação ao vivo integrados ao `ShippingCalculatorAdapter`.
+  - **Configuração do Pagar.me V5 (`/admin/payments`)**: chaves pública/secreta com mascaramento no backend, segredo HMAC de webhook, botão para copiar endpoint do webhook, Sandbox/Produção, PIX, parcelamento de cartão e boleto integrados ao `PagarmeGatewayAdapter`.
+  - **Configuração da Livraria (`/admin/settings`)**: upload direto da logo para o MinIO, seletor de cores da marca, mensagens da vitrine, dados cadastrais, atendimento e rodapé persistidos em `tenants.settings_json` e refletidos imediatamente no Admin e na Loja (`/store`).
+  - **Banners da Loja (`/admin/banners`)**: upload de imagem no MinIO, pré-visualização ao vivo, reordenação, ativação/desativação e agendamento de exibição integrados ao carrossel dinâmico em `/store` (`GET /api/v1/store/banners` e `/api/v1/store/config`).
+
 ## [1.5.0-sprint6] - 2026-12-02
 
 ### Adicionado

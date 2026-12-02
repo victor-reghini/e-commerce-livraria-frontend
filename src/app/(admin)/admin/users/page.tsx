@@ -15,6 +15,8 @@ import {
   CardContent,
 } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
+import { Pagination, usePagination } from '@/components/ui/pagination';
+import { TableRowsSkeleton } from '@/components/ui/skeleton';
 import {
   Users,
   UserPlus,
@@ -248,6 +250,16 @@ export default function UsersManagementPage() {
       u.role.toLowerCase().includes(searchQuery.toLowerCase())
   );
 
+  const {
+    page: usersPage,
+    setPage: setUsersPage,
+    pageSize: usersPageSize,
+    setPageSize: setUsersPageSize,
+    totalItems: usersTotalItems,
+    totalPages: usersTotalPages,
+    paginatedItems: paginatedUsers,
+  } = usePagination(filteredUsers, 15);
+
   return (
     <div className="space-y-6">
       {/* Top Header */}
@@ -310,12 +322,7 @@ export default function UsersManagementPage() {
               </thead>
               <tbody className="divide-y divide-border">
                 {isLoading ? (
-                  <tr>
-                    <td colSpan={5} className="px-6 py-12 text-center text-muted-foreground">
-                      <RefreshCw className="w-6 h-6 animate-spin mx-auto mb-2 text-primary" />
-                      Carregando usuários...
-                    </td>
-                  </tr>
+                  <TableRowsSkeleton rows={6} columns={5} hasThumbnail avatarRounded />
                 ) : filteredUsers.length === 0 ? (
                   <tr>
                     <td colSpan={5} className="px-6 py-12 text-center text-muted-foreground">
@@ -323,7 +330,7 @@ export default function UsersManagementPage() {
                     </td>
                   </tr>
                 ) : (
-                  filteredUsers.map((user) => (
+                  paginatedUsers.map((user) => (
                     <tr key={user.id} className="hover:bg-muted/30 transition-colors">
                       <td className="px-6 py-4">
                         <div className="flex items-center gap-3">
@@ -417,6 +424,15 @@ export default function UsersManagementPage() {
             </table>
           </div>
         </CardContent>
+        <Pagination
+          page={usersPage}
+          totalPages={usersTotalPages}
+          totalItems={usersTotalItems}
+          pageSize={usersPageSize}
+          onPageChange={setUsersPage}
+          onPageSizeChange={setUsersPageSize}
+          pageSizeOptions={[10, 15, 30, 50]}
+        />
       </Card>
 
       {/* Modal de Criação / Edição */}

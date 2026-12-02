@@ -70,7 +70,21 @@ export interface TenantInfo {
   primaryColor?: string | null;
   visualSettings?: {
     primary_color?: string;
+    primaryColor?: string;
     secondary_color?: string;
+    secondaryColor?: string;
+    logoUrl?: string;
+    logo_url?: string;
+    tagline?: string;
+    topBarMessage?: string;
+    freeShippingThreshold?: number;
+    supportEmail?: string;
+    supportPhone?: string;
+    whatsappNumber?: string;
+    instagramUrl?: string;
+    facebookUrl?: string;
+    address?: string;
+    footerText?: string;
     [key: string]: unknown;
   };
   cnpj?: string;

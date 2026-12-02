@@ -15,6 +15,7 @@ import { PdvShiftTab } from '@/components/pdv/PdvShiftTab';
 import { PdvSyncTab } from '@/components/pdv/PdvSyncTab';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { PdvScreenSkeleton } from '@/components/ui/skeleton';
 import {
   Smartphone,
   ScanBarcode,
@@ -485,6 +486,7 @@ function PdvWorkspaceContent() {
           isOnline={isOnline}
           isEventLocation={Boolean(selectedCompany && !selectedCompany.headquarters)}
           catalogItems={catalogItems}
+          isLoadingCatalog={isSyncingCatalog}
           currentShift={currentShift}
           onSaleCompleted={() => {
             loadLocalState(selectedCompanyId);
@@ -537,13 +539,7 @@ function PdvWorkspaceContent() {
 
 export default function PdvDashboardPage() {
   return (
-    <Suspense
-      fallback={
-        <div className="flex-1 flex items-center justify-center text-sm text-slate-400">
-          Carregando terminal PDV...
-        </div>
-      }
-    >
+    <Suspense fallback={<PdvScreenSkeleton />}>
       <PdvWorkspaceContent />
     </Suspense>
   );

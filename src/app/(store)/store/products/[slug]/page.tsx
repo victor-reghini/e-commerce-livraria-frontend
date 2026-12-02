@@ -22,6 +22,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { BookDetailSkeleton } from '@/components/ui/skeleton';
 import {
   ArrowLeft,
   BookOpen,
@@ -29,7 +30,6 @@ import {
   Zap,
   Truck,
   Paperclip,
-  RefreshCw,
   CheckCircle2,
   AlertCircle,
   FileText,
@@ -183,12 +183,7 @@ export default function ProductDetailPage() {
   }, [product, selectedSku]);
 
   if (isLoading) {
-    return (
-      <div className="py-20 text-center text-muted-foreground text-sm">
-        <RefreshCw className="w-7 h-7 animate-spin mx-auto mb-2 text-primary" />
-        Carregando ficha do livro...
-      </div>
-    );
+    return <BookDetailSkeleton />;
   }
 
   if (errorMsg || !product) {

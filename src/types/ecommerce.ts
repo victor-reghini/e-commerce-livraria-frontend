@@ -3,6 +3,7 @@ export type ShippingCarrier = 'CORREIOS' | 'MELHOR_ENVIO' | 'RETIRADA';
 export type ShippingService =
   | 'SEDEX'
   | 'PAC'
+  | 'IMPRESSO_MODICO'
   | 'MELHOR_ENVIO_EXPRESSO'
   | 'MELHOR_ENVIO_ECONOMICO'
   | 'RETIRADA_BALCAO';

@@ -28,16 +28,26 @@ import {
   Menu,
   X,
   ExternalLink,
+  ShoppingBag,
+  Truck,
+  CreditCard,
+  Settings,
+  Image as ImageIcon,
 } from 'lucide-react';
 
 const navItems = [
   { name: 'Dashboard', href: '/admin', icon: LayoutDashboard },
+  { name: 'Pedidos', href: '/admin/orders', icon: ShoppingBag },
   { name: 'Catálogo & SKUs', href: '/admin/catalog', icon: Layers },
   { name: 'Taxonomia', href: '/admin/taxonomy', icon: Tags },
+  { name: 'Banners da Loja', href: '/admin/banners', icon: ImageIcon },
   { name: 'Estoque & Romaneio', href: '/admin/stock', icon: Boxes },
   { name: 'Feiras & Stands', href: '/admin/events', icon: CalendarCheck },
   { name: 'Orçamentos B2B', href: '/admin/budgets', icon: FileSpreadsheet },
   { name: 'Fiscal & NF-e', href: '/admin/fiscal', icon: Receipt },
+  { name: 'Frete & Correios', href: '/admin/shipping', icon: Truck },
+  { name: 'Pagamentos (Pagar.me)', href: '/admin/payments', icon: CreditCard },
+  { name: 'Config. da Livraria', href: '/admin/settings', icon: Settings },
   { name: 'Usuários & Equipe', href: '/admin/users', icon: Users },
   { name: 'Auditoria & Telemetria', href: '/admin/audit', icon: ShieldCheck },
   { name: 'Meu Perfil', href: '/admin/profile', icon: UserCircle },
@@ -46,9 +56,13 @@ const navItems = [
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { user, logout, activeBranchId, setActiveBranchId } = useAuthStore();
-  const { tenantInfo } = useTenantStore();
+  const { tenantInfo, fetchTenantInfo } = useTenantStore();
   const [branches, setBranches] = useState<Branch[]>([]);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  useEffect(() => {
+    fetchTenantInfo().catch(() => {});
+  }, [fetchTenantInfo]);
 
   useEffect(() => {
     const loadBranches = () => {
@@ -86,8 +100,17 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         <aside className="hidden lg:flex lg:flex-col lg:w-64 h-full overflow-hidden border-r border-border bg-card shrink-0">
           {/* Logo & Tenant */}
           <div className="h-16 shrink-0 flex items-center gap-3 px-6 border-b border-border">
-            <div className="flex items-center justify-center w-9 h-9 rounded-lg bg-primary text-primary-foreground font-bold shadow-sm">
-              <BookOpen className="w-5 h-5" />
+            <div className="flex items-center justify-center w-9 h-9 rounded-lg bg-primary text-primary-foreground font-bold shadow-sm overflow-hidden shrink-0">
+              {tenantInfo?.logoUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={tenantInfo.logoUrl}
+                  alt={tenantInfo.name || 'Logo da Livraria'}
+                  className="w-full h-full object-contain bg-white"
+                />
+              ) : (
+                <BookOpen className="w-5 h-5" />
+              )}
             </div>
             <div className="flex flex-col truncate">
               <span className="font-semibold text-sm leading-tight truncate">

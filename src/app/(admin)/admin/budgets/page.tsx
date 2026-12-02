@@ -13,6 +13,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { CurrencyInput } from '@/components/ui/currency-input';
 import { Label } from '@/components/ui/label';
+import { Pagination, usePagination } from '@/components/ui/pagination';
+import { TableRowsSkeleton } from '@/components/ui/skeleton';
 import {
   FileSpreadsheet,
   Plus,
@@ -93,10 +95,14 @@ export default function BudgetsAdminPage() {
   const [itemQty, setItemQty] = useState(1);
   const [itemPrice, setItemPrice] = useState(0);
 
-  // Detail & Reject Modals
+  // Detail, Reject & Invoice Modals
   const [viewingBudget, setViewingBudget] = useState<CorporateBudget | null>(null);
   const [rejectTarget, setRejectTarget] = useState<CorporateBudget | null>(null);
   const [rejectReason, setRejectReason] = useState('');
+  const [invoiceTarget, setInvoiceTarget] = useState<CorporateBudget | null>(null);
+  const [invoiceDueDays, setInvoiceDueDays] = useState(30);
+  const [invoiceDueDate, setInvoiceDueDate] = useState('');
+  const [invoicing, setInvoicing] = useState(false);
 
   const loadData = async () => {
     setIsLoading(true);
@@ -153,6 +159,16 @@ export default function BudgetsAdminPage() {
       return matchesStatus && matchesText;
     });
   }, [budgets, searchQuery, statusFilter]);
+
+  const {
+    page: budgetsPage,
+    setPage: setBudgetsPage,
+    pageSize: budgetsPageSize,
+    setPageSize: setBudgetsPageSize,
+    totalItems: budgetsTotalItems,
+    totalPages: budgetsTotalPages,
+    paginatedItems: paginatedBudgets,
+  } = usePagination(filteredBudgets, 15);
 
   const kpis = useMemo(() => {
     const totalCount = budgets.length;
@@ -302,17 +318,45 @@ export default function BudgetsAdminPage() {
     }
   };
 
-  const handleInvoiceBudget = async (b: CorporateBudget) => {
+  const computeDatePlusDays = (days: number): string => {
+    const d = new Date();
+    d.setDate(d.getDate() + Math.max(1, days));
+    return d.toISOString().slice(0, 10);
+  };
+
+  const openInvoiceModal = (b: CorporateBudget) => {
+    const initialDays = b.paymentTermsDays && b.paymentTermsDays > 0 ? b.paymentTermsDays : 30;
+    const initialDate =
+      b.dueDate && b.dueDate.length >= 10
+        ? b.dueDate.slice(0, 10)
+        : computeDatePlusDays(initialDays);
+    setInvoiceTarget(b);
+    setInvoiceDueDays(initialDays);
+    setInvoiceDueDate(initialDate);
+  };
+
+  const handleConfirmInvoice = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!invoiceTarget) return;
+    setInvoicing(true);
     setActionError(null);
     setActionSuccess(null);
     try {
-      const updated = await budgetsApi.invoiceBudget(b.id);
+      const updated = await budgetsApi.invoiceBudget(invoiceTarget.id, {
+        dueDays: invoiceDueDays,
+        dueDate: invoiceDueDate || undefined,
+      });
       setActionSuccess(
-        `Orçamento ${b.budgetNumber} faturado! Pedido criado: ${updated.invoicedOrderId || 'OK'}`
+        `Orçamento ${invoiceTarget.budgetNumber} faturado com boleto para ${
+          invoiceDueDate ? formatDate(invoiceDueDate) : `${invoiceDueDays} dia(s)`
+        }! Pedido criado: ${updated.invoicedOrderId || 'OK'}`
       );
+      setInvoiceTarget(null);
       await loadData();
     } catch (err) {
       setActionError(extractErr(err, 'Falha ao faturar orçamento.').message);
+    } finally {
+      setInvoicing(false);
     }
   };
 
@@ -454,11 +498,7 @@ export default function BudgetsAdminPage() {
               </thead>
               <tbody className="divide-y divide-border">
                 {isLoading ? (
-                  <tr>
-                    <td colSpan={6} className="px-5 py-12 text-center text-muted-foreground text-xs">
-                      Carregando orçamentos...
-                    </td>
-                  </tr>
+                  <TableRowsSkeleton rows={6} columns={6} />
                 ) : filteredBudgets.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="px-5 py-12 text-center text-muted-foreground text-xs">
@@ -466,7 +506,7 @@ export default function BudgetsAdminPage() {
                     </td>
                   </tr>
                 ) : (
-                  filteredBudgets.map((b) => (
+                  paginatedBudgets.map((b) => (
                     <tr key={b.id} className="hover:bg-muted/30">
                       <td className="px-5 py-3.5">
                         <div className="font-mono font-semibold text-primary text-xs">{b.budgetNumber}</div>
@@ -553,7 +593,7 @@ export default function BudgetsAdminPage() {
                             <Button
                               size="sm"
                               className="h-7 text-xs bg-emerald-600 hover:bg-emerald-700"
-                              onClick={() => handleInvoiceBudget(b)}
+                              onClick={() => openInvoiceModal(b)}
                             >
                               <Receipt className="w-3 h-3 mr-1" />
                               Faturar Pedido
@@ -568,6 +608,15 @@ export default function BudgetsAdminPage() {
             </table>
           </div>
         </CardContent>
+        <Pagination
+          page={budgetsPage}
+          totalPages={budgetsTotalPages}
+          totalItems={budgetsTotalItems}
+          pageSize={budgetsPageSize}
+          onPageChange={setBudgetsPage}
+          onPageSizeChange={setBudgetsPageSize}
+          pageSizeOptions={[10, 15, 30, 50]}
+        />
       </Card>
 
       {/* Modal Novo Orçamento */}
@@ -843,6 +892,84 @@ export default function BudgetsAdminPage() {
               </div>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Modal Faturamento & Vencimento do Boleto */}
+      {invoiceTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+          <form
+            onSubmit={handleConfirmInvoice}
+            className="bg-card border border-border w-full max-w-md rounded-2xl shadow-2xl p-5 space-y-4"
+          >
+            <div>
+              <h2 className="font-bold text-base">
+                Faturar {invoiceTarget.budgetNumber} & Gerar Boleto
+              </h2>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                {invoiceTarget.corporateName} • Total:{' '}
+                <strong>{formatCurrencyBRL(invoiceTarget.totalAmount)}</strong>
+              </p>
+            </div>
+
+            <div className="space-y-2">
+              <Label className="text-xs">Prazo rápido em dias</Label>
+              <div className="flex flex-wrap gap-1.5">
+                {[15, 30, 45, 60, 90].map((d) => (
+                  <Button
+                    key={d}
+                    type="button"
+                    size="sm"
+                    variant={invoiceDueDays === d ? 'default' : 'outline'}
+                    className="h-7 text-xs"
+                    onClick={() => {
+                      setInvoiceDueDays(d);
+                      setInvoiceDueDate(computeDatePlusDays(d));
+                    }}
+                  >
+                    {d} dias
+                  </Button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <Label className="text-xs">Prazo (dias)</Label>
+                <Input
+                  type="number"
+                  min={1}
+                  max={365}
+                  value={invoiceDueDays}
+                  onChange={(e) => {
+                    const days = Math.max(1, parseInt(e.target.value, 10) || 1);
+                    setInvoiceDueDays(days);
+                    setInvoiceDueDate(computeDatePlusDays(days));
+                  }}
+                  className="h-9 text-xs"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">Data de Vencimento do Boleto *</Label>
+                <Input
+                  type="date"
+                  required
+                  value={invoiceDueDate}
+                  onChange={(e) => setInvoiceDueDate(e.target.value)}
+                  className="h-9 text-xs"
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <Button type="button" variant="outline" onClick={() => setInvoiceTarget(null)}>
+                Cancelar
+              </Button>
+              <Button type="submit" isLoading={invoicing} className="bg-emerald-600 hover:bg-emerald-700">
+                Gerar Pedido & Boleto
+              </Button>
+            </div>
+          </form>
         </div>
       )}
 

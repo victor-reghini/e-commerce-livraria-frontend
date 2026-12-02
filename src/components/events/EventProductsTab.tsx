@@ -12,6 +12,7 @@ import { CurrencyInput } from '@/components/ui/currency-input';
 import { Label } from '@/components/ui/label';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
+import { Pagination, usePagination } from '@/components/ui/pagination';
 import {
   Plus,
   Edit2,
@@ -137,6 +138,16 @@ export function EventProductsTab({
       return sortAsc ? cmp : -cmp;
     });
   }, [detail.products, searchTerm, sortKey, sortAsc, isFinalized]);
+
+  const {
+    page: productsPage,
+    setPage: setProductsPage,
+    pageSize: productsPageSize,
+    setPageSize: setProductsPageSize,
+    totalItems: productsTotalItems,
+    totalPages: productsTotalPages,
+    paginatedItems: paginatedProducts,
+  } = usePagination(filteredSortedProducts, 20);
 
   const filteredCatalog = useMemo(() => {
     const q = skuFilterText.trim().toLowerCase();
@@ -458,7 +469,7 @@ export function EventProductsTab({
                     </td>
                   </tr>
                 ) : (
-                  filteredSortedProducts.map((p) => {
+                  paginatedProducts.map((p) => {
                     const hasCustom = Math.abs(p.eventPrice - p.coverPrice) >= 0.005;
                     const stockShown = isFinalized ? p.returnedQuantity : p.currentStock;
                     const canDelete =
@@ -563,6 +574,15 @@ export function EventProductsTab({
                 </tr>
               </tfoot>
             </table>
+            <Pagination
+              page={productsPage}
+              totalPages={productsTotalPages}
+              totalItems={productsTotalItems}
+              pageSize={productsPageSize}
+              onPageChange={setProductsPage}
+              onPageSizeChange={setProductsPageSize}
+              pageSizeOptions={[10, 20, 50, 100]}
+            />
           </div>
         </CardContent>
       </Card>

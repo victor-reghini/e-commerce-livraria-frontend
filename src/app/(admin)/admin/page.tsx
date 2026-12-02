@@ -26,6 +26,11 @@ import {
   TrendingUp,
   ArrowRight,
   BookOpen,
+  ShoppingBag,
+  Image as ImageIcon,
+  Truck,
+  CreditCard,
+  Settings,
 } from 'lucide-react';
 
 export default function AdminDashboardPage() {
@@ -89,53 +94,76 @@ export default function AdminDashboardPage() {
 
   const modules = [
     {
+      title: 'Gestão de Pedidos',
+      description: 'Acompanhar pedidos da loja, balcão, eventos/feiras e representante comercial.',
+      href: '/admin/orders',
+      icon: ShoppingBag,
+    },
+    {
       title: 'Catálogo & SKUs',
       description: 'Gestão de títulos, capas, e-books, kits fiscais e importação XLSX/CSV.',
       href: '/admin/catalog',
       icon: Layers,
-      sprint: 'Sprint 2',
+    },
+    {
+      title: 'Banners da Loja',
+      description: 'Carrossel promocional, destaques, agendamentos e chamadas na vitrine.',
+      href: '/admin/banners',
+      icon: ImageIcon,
     },
     {
       title: 'Estoque & Romaneio',
       description: 'Transferências entre filiais, reservas e conferência de remessas.',
       href: '/admin/stock',
       icon: Boxes,
-      sprint: 'Sprint 3',
     },
     {
       title: 'Feiras & Auditoria Cega',
       description: 'Stands itinerantes, conferência de estoque via bipagem e painel em tempo real.',
       href: '/admin/events',
       icon: CalendarCheck,
-      sprint: 'Sprint 3',
     },
     {
       title: 'Orçamentos B2B',
       description: 'Cotações para escolas/órgãos públicos com trava automática de inadimplência.',
       href: '/admin/budgets',
       icon: FileSpreadsheet,
-      sprint: 'Sprint 5',
     },
     {
       title: 'Fiscal & NF-e / NFC-e',
       description: 'Emissão de Danfe, monitor SEFAZ, contingência offline e exportação XML.',
       href: '/admin/fiscal',
       icon: Receipt,
-      sprint: 'Sprint 6',
+    },
+    {
+      title: 'Frete & Correios',
+      description: 'Integração CWS Correios (SEDEX, PAC, Módico), Melhor Envio, CEP e frete grátis.',
+      href: '/admin/shipping',
+      icon: Truck,
+    },
+    {
+      title: 'Pagamentos (Pagar.me)',
+      description: 'Chaves V5, ambiente Sandbox/Produção, webhook, PIX, parcelamento e boleto.',
+      href: '/admin/payments',
+      icon: CreditCard,
+    },
+    {
+      title: 'Configuração da Livraria',
+      description: 'Logo oficial, identidade visual, nome, CNPJ, contatos e textos do rodapé.',
+      href: '/admin/settings',
+      icon: Settings,
     },
     {
       title: 'Auditoria & Observabilidade',
       description: 'Trilha LGPD/PCI-DSS imutável, Prometheus JVM/HikariCP e saúde Virtual Threads.',
       href: '/admin/audit',
       icon: ShieldCheck,
-      sprint: 'Sprint 6',
     },
     {
       title: 'Gestão de Usuários & RBAC',
       description: 'Colaboradores, controle granular de permissões e filiais autorizadas.',
       href: '/admin/users',
       icon: Users,
-      sprint: 'Sprint 1',
     },
   ];
 
@@ -194,13 +222,10 @@ export default function AdminDashboardPage() {
               <Link key={mod.href} href={mod.href} className="group">
                 <Card className="h-full transition-all duration-200 hover:shadow-md hover:border-primary/50 group-hover:-translate-y-0.5">
                   <CardHeader className="p-5 pb-3">
-                    <div className="flex items-center justify-between mb-2">
+                    <div className="flex items-center mb-2">
                       <div className="p-2 rounded-lg bg-primary/10 text-primary">
                         <Icon className="w-5 h-5" />
                       </div>
-                      <Badge variant="secondary" className="text-[10px]">
-                        {mod.sprint}
-                      </Badge>
                     </div>
                     <CardTitle className="text-base group-hover:text-primary transition-colors">
                       {mod.title}

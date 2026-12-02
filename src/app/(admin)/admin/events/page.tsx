@@ -25,6 +25,7 @@ import { CurrencyInput } from '@/components/ui/currency-input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
+import { TableRowsSkeleton } from '@/components/ui/skeleton';
 import {
   CalendarCheck,
   Plus,
@@ -601,11 +602,7 @@ export default function EventsAdminPage() {
                 </thead>
                 <tbody className="divide-y divide-border">
                   {isLoadingBase || isLoadingDetail ? (
-                    <tr>
-                      <td colSpan={9} className="p-10 text-center text-muted-foreground">
-                        Carregando eventos...
-                      </td>
-                    </tr>
+                    <TableRowsSkeleton rows={5} columns={9} />
                   ) : filteredEvents.length === 0 ? (
                     <tr>
                       <td colSpan={9} className="p-10 text-center text-muted-foreground">

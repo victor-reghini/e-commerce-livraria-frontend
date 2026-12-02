@@ -12,6 +12,8 @@ import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/com
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Pagination, usePagination } from '@/components/ui/pagination';
+import { ListCardsSkeleton } from '@/components/ui/skeleton';
 import {
   BookOpen,
   Download,
@@ -98,6 +100,26 @@ export default function CustomerAccountPage() {
     );
   }, [orders, searchQuery]);
 
+  const {
+    page: accountOrdersPage,
+    setPage: setAccountOrdersPage,
+    pageSize: accountOrdersPageSize,
+    setPageSize: setAccountOrdersPageSize,
+    totalItems: accountOrdersTotalItems,
+    totalPages: accountOrdersTotalPages,
+    paginatedItems: paginatedAccountOrders,
+  } = usePagination(filteredOrders, 10);
+
+  const {
+    page: ebooksPage,
+    setPage: setEbooksPage,
+    pageSize: ebooksPageSize,
+    setPageSize: setEbooksPageSize,
+    totalItems: ebooksTotalItems,
+    totalPages: ebooksTotalPages,
+    paginatedItems: paginatedEbooks,
+  } = usePagination(catalogEbooks, 12);
+
   const handleDownloadEbook = async (skuId: string) => {
     try {
       const url = await catalogApi.getEbookDownloadUrl(skuId);
@@ -177,10 +199,7 @@ export default function CustomerAccountPage() {
               </div>
 
               {isLoading ? (
-                <div className="py-12 text-center text-xs text-muted-foreground">
-                  <RefreshCw className="w-5 h-5 animate-spin mx-auto mb-2 text-primary" />
-                  Carregando pedidos...
-                </div>
+                <ListCardsSkeleton count={3} variant="order" />
               ) : filteredOrders.length === 0 ? (
                 <Card>
                   <CardContent className="p-8 text-center text-xs text-muted-foreground">
@@ -189,7 +208,7 @@ export default function CustomerAccountPage() {
                 </Card>
               ) : (
                 <div className="space-y-3">
-                  {filteredOrders.map((order) => (
+                  {paginatedAccountOrders.map((order) => (
                     <Card key={order.id}>
                       <CardHeader className="p-4 pb-2">
                         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -262,6 +281,19 @@ export default function CustomerAccountPage() {
                       </CardContent>
                     </Card>
                   ))}
+
+                  <div className="rounded-xl border border-border bg-card overflow-hidden">
+                    <Pagination
+                      page={accountOrdersPage}
+                      totalPages={accountOrdersTotalPages}
+                      totalItems={accountOrdersTotalItems}
+                      pageSize={accountOrdersPageSize}
+                      onPageChange={setAccountOrdersPage}
+                      onPageSizeChange={setAccountOrdersPageSize}
+                      pageSizeOptions={[10, 20, 50]}
+                      className="border-t-0"
+                    />
+                  </div>
                 </div>
               )}
             </>
@@ -270,8 +302,9 @@ export default function CustomerAccountPage() {
       )}
 
       {tab === 'ebooks' && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {catalogEbooks.map((book) => {
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {paginatedEbooks.map((book) => {
             const sku = book.skus.find((s) => Boolean(s.ebookMetadata || s.isEbook));
             if (!sku) return null;
             const isPurchased = purchasedEbookSkuIds.has(sku.id);
@@ -330,6 +363,22 @@ export default function CustomerAccountPage() {
               </Card>
             );
           })}
+          </div>
+
+          {catalogEbooks.length > 0 && (
+            <div className="rounded-xl border border-border bg-card overflow-hidden">
+              <Pagination
+                page={ebooksPage}
+                totalPages={ebooksTotalPages}
+                totalItems={ebooksTotalItems}
+                pageSize={ebooksPageSize}
+                onPageChange={setEbooksPage}
+                onPageSizeChange={setEbooksPageSize}
+                pageSizeOptions={[12, 24, 48]}
+                className="border-t-0"
+              />
+            </div>
+          )}
         </div>
       )}
     </div>

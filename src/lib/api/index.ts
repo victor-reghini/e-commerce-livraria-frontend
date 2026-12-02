@@ -7,3 +7,4 @@ export * from './catalog';
 export * from './stock';
 export * from './fiscal';
 export * from './audit';
+export * from './settings';

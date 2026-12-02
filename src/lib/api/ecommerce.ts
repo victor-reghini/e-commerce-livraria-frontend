@@ -147,4 +147,20 @@ export const ecommerceApi = {
     });
     return response.data;
   },
+
+  async generateOrderBoleto(
+    id: string,
+    payload: { dueDays?: number; dueDate?: string }
+  ): Promise<Order> {
+    const response = await apiClient.post<Order>(`/api/v1/ecommerce/orders/${id}/boleto`, payload);
+    return response.data;
+  },
+
+  async confirmOrderPayment(id: string, transactionId?: string): Promise<Order> {
+    const response = await apiClient.post<Order>(
+      `/api/v1/ecommerce/orders/${id}/confirm-payment`,
+      transactionId ? { transactionId } : {}
+    );
+    return response.data;
+  },
 };

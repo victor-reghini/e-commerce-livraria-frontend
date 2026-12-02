@@ -21,6 +21,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
+import { Pagination, usePagination } from '@/components/ui/pagination';
+import { TableRowsSkeleton } from '@/components/ui/skeleton';
 import {
   Boxes,
   Truck,
@@ -675,6 +677,26 @@ export default function StockAdminPage() {
     transferStatusFilter ? t.status === transferStatusFilter : true
   );
 
+  const {
+    page: transfersPage,
+    setPage: setTransfersPage,
+    pageSize: transfersPageSize,
+    setPageSize: setTransfersPageSize,
+    totalItems: transfersTotalItems,
+    totalPages: transfersTotalPages,
+    paginatedItems: paginatedTransfers,
+  } = usePagination(filteredTransfers, 15);
+
+  const {
+    page: companiesPage,
+    setPage: setCompaniesPage,
+    pageSize: companiesPageSize,
+    setPageSize: setCompaniesPageSize,
+    totalItems: companiesTotalItems,
+    totalPages: companiesTotalPages,
+    paginatedItems: paginatedCompanies,
+  } = usePagination(visibleCompanies, 15);
+
   const filteredMovements = movements.filter((m) => {
     const matchesType = movementTypeFilter ? m.movementType === movementTypeFilter : true;
     const skuInfo = skuCatalog.byId.get(m.skuId);
@@ -854,12 +876,7 @@ export default function StockAdminPage() {
                   </thead>
                   <tbody className="divide-y divide-border">
                     {isLoadingTransfers ? (
-                      <tr>
-                        <td colSpan={7} className="px-6 py-12 text-center text-muted-foreground">
-                          <RefreshCw className="w-6 h-6 animate-spin mx-auto mb-2 text-primary" />
-                          Carregando remessas...
-                        </td>
-                      </tr>
+                      <TableRowsSkeleton rows={5} columns={7} />
                     ) : filteredTransfers.length === 0 ? (
                       <tr>
                         <td colSpan={7} className="px-6 py-12 text-center text-muted-foreground">
@@ -867,7 +884,7 @@ export default function StockAdminPage() {
                         </td>
                       </tr>
                     ) : (
-                      filteredTransfers.map((t) => {
+                      paginatedTransfers.map((t) => {
                         const statusCfg = TRANSFER_STATUS_CONFIG[t.status] || {
                           label: t.status,
                           className: 'bg-muted text-foreground',
@@ -949,6 +966,15 @@ export default function StockAdminPage() {
                 </table>
               </div>
             </CardContent>
+            <Pagination
+              page={transfersPage}
+              totalPages={transfersTotalPages}
+              totalItems={transfersTotalItems}
+              pageSize={transfersPageSize}
+              onPageChange={setTransfersPage}
+              onPageSizeChange={setTransfersPageSize}
+              pageSizeOptions={[10, 15, 30, 50]}
+            />
           </Card>
         </div>
       )}
@@ -990,12 +1016,7 @@ export default function StockAdminPage() {
                 </thead>
                 <tbody className="divide-y divide-border">
                   {isLoadingBase ? (
-                    <tr>
-                      <td colSpan={6} className="px-6 py-12 text-center text-muted-foreground">
-                        <RefreshCw className="w-6 h-6 animate-spin mx-auto mb-2 text-primary" />
-                        Carregando unidades...
-                      </td>
-                    </tr>
+                    <TableRowsSkeleton rows={5} columns={6} />
                   ) : visibleCompanies.length === 0 ? (
                     <tr>
                       <td colSpan={6} className="px-6 py-12 text-center text-muted-foreground">
@@ -1003,7 +1024,7 @@ export default function StockAdminPage() {
                       </td>
                     </tr>
                   ) : (
-                    visibleCompanies.map((c) => (
+                    paginatedCompanies.map((c) => (
                       <tr key={c.id} className="hover:bg-muted/30 transition-colors">
                         <td className="px-6 py-4 font-mono text-xs font-semibold text-primary">
                           {c.code}
@@ -1065,6 +1086,15 @@ export default function StockAdminPage() {
               </table>
             </div>
           </CardContent>
+          <Pagination
+            page={companiesPage}
+            totalPages={companiesTotalPages}
+            totalItems={companiesTotalItems}
+            pageSize={companiesPageSize}
+            onPageChange={setCompaniesPage}
+            onPageSizeChange={setCompaniesPageSize}
+            pageSizeOptions={[10, 15, 30, 50]}
+          />
         </Card>
       )}
 
@@ -1164,12 +1194,7 @@ export default function StockAdminPage() {
                   </thead>
                   <tbody className="divide-y divide-border">
                     {isLoadingMovements ? (
-                      <tr>
-                        <td colSpan={6} className="px-6 py-12 text-center text-muted-foreground">
-                          <RefreshCw className="w-6 h-6 animate-spin mx-auto mb-2 text-primary" />
-                          Carregando movimentações do ledger...
-                        </td>
-                      </tr>
+                      <TableRowsSkeleton rows={6} columns={6} />
                     ) : filteredMovements.length === 0 ? (
                       <tr>
                         <td colSpan={6} className="px-6 py-12 text-center text-muted-foreground">

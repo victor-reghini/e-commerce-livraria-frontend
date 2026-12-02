@@ -11,6 +11,8 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Pagination, usePagination } from '@/components/ui/pagination';
+import { TableCardSkeleton } from '@/components/ui/skeleton';
 import {
   AlertTriangle,
   Ban,
@@ -227,6 +229,26 @@ export default function FiscalAdminPage() {
       return true;
     });
   }, [invoices, searchedInvoice, modelFilter, statusFilter]);
+
+  const {
+    page: invoicesPage,
+    setPage: setInvoicesPage,
+    pageSize: invoicesPageSize,
+    setPageSize: setInvoicesPageSize,
+    totalItems: invoicesTotalItems,
+    totalPages: invoicesTotalPages,
+    paginatedItems: paginatedInvoices,
+  } = usePagination(filteredInvoices, 20);
+
+  const {
+    page: emissionOrdersPage,
+    setPage: setEmissionOrdersPage,
+    pageSize: emissionOrdersPageSize,
+    setPageSize: setEmissionOrdersPageSize,
+    totalItems: emissionOrdersTotalItems,
+    totalPages: emissionOrdersTotalPages,
+    paginatedItems: paginatedEmissionOrders,
+  } = usePagination(orders, 20);
 
   const handleCopyKey = async (inv: FiscalInvoice) => {
     if (!inv.accessKey) return;
@@ -707,10 +729,7 @@ export default function FiscalAdminPage() {
           <Card>
             <CardContent className="p-0 overflow-x-auto">
               {isLoading ? (
-                <div className="p-10 text-center text-xs text-muted-foreground">
-                  <RefreshCw className="w-5 h-5 animate-spin mx-auto mb-2 text-primary" />
-                  Carregando documentos fiscais...
-                </div>
+                <TableCardSkeleton rows={6} columns={6} />
               ) : filteredInvoices.length === 0 ? (
                 <div className="p-10 text-center text-xs text-muted-foreground">
                   Nenhuma nota fiscal encontrada para os filtros aplicados.
@@ -728,7 +747,7 @@ export default function FiscalAdminPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
-                    {filteredInvoices.map((inv) => {
+                    {paginatedInvoices.map((inv) => {
                       const totalTaxes =
                         (inv.totalTaxIcms || 0) + (inv.totalTaxPis || 0) + (inv.totalTaxCofins || 0);
                       const canCancel = inv.status === 'AUTORIZADA' || inv.status === 'CONTINGENCIA';
@@ -839,6 +858,15 @@ export default function FiscalAdminPage() {
                 </table>
               )}
             </CardContent>
+            <Pagination
+              page={invoicesPage}
+              totalPages={invoicesTotalPages}
+              totalItems={invoicesTotalItems}
+              pageSize={invoicesPageSize}
+              onPageChange={setInvoicesPage}
+              onPageSizeChange={setInvoicesPageSize}
+              pageSizeOptions={[10, 20, 50]}
+            />
           </Card>
         </div>
       )}
@@ -933,7 +961,7 @@ export default function FiscalAdminPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
-                    {orders.map((order) => {
+                    {paginatedEmissionOrders.map((order) => {
                       const existingInv = invoiceByOrderId.get(order.id);
                       const isCanceled = order.status === 'CANCELADO';
                       const canSelect = !existingInv && !isCanceled;
@@ -1024,6 +1052,15 @@ export default function FiscalAdminPage() {
                 </table>
               )}
             </CardContent>
+            <Pagination
+              page={emissionOrdersPage}
+              totalPages={emissionOrdersTotalPages}
+              totalItems={emissionOrdersTotalItems}
+              pageSize={emissionOrdersPageSize}
+              onPageChange={setEmissionOrdersPage}
+              onPageSizeChange={setEmissionOrdersPageSize}
+              pageSizeOptions={[10, 20, 50]}
+            />
           </Card>
 
           {/* Direct Emission by ID */}

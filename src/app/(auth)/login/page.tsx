@@ -212,7 +212,7 @@ export default function LoginPage() {
                 <Store className="w-3.5 h-3.5" />
                 Livraria Matriz
               </span>
-              <span>v1.0.0 (Sprint 1)</span>
+              <span>v1.5.1</span>
             </div>
           </CardFooter>
         </Card>

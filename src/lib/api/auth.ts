@@ -35,7 +35,24 @@ export const authApi = {
    */
   async getTenantInfo(): Promise<TenantInfo> {
     const response = await apiClient.get<TenantInfo>('/api/v1/auth/tenant-info');
-    return response.data;
+    const raw = response.data;
+    const vs = raw.visualSettings || {};
+    const resolvedLogo =
+      raw.logoUrl ||
+      (typeof vs.logoUrl === 'string' ? vs.logoUrl : undefined) ||
+      (typeof vs.logo_url === 'string' ? vs.logo_url : undefined) ||
+      null;
+    const resolvedColor =
+      raw.primaryColor ||
+      (typeof vs.primaryColor === 'string' ? vs.primaryColor : undefined) ||
+      (typeof vs.primary_color === 'string' ? vs.primary_color : undefined) ||
+      null;
+
+    return {
+      ...raw,
+      logoUrl: resolvedLogo,
+      primaryColor: resolvedColor,
+    };
   },
 
   /**

@@ -7,8 +7,10 @@ import { useTenantStore } from '@/lib/stores/tenantStore';
 import { useAuthStore } from '@/lib/stores/authStore';
 import { useCartStore } from '@/lib/stores/cartStore';
 import { ecommerceApi } from '@/lib/api/ecommerce';
+import { settingsApi } from '@/lib/api/settings';
 import { formatCurrencyBRL } from '@/lib/utils/formatters';
 import type { Product } from '@/types/catalog';
+import type { PublicStoreConfig } from '@/types/settings';
 import { CartDrawer } from '@/components/store/CartDrawer';
 import { Button } from '@/components/ui/button';
 import {
@@ -22,11 +24,12 @@ import {
 
 export default function StoreLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
-  const { tenantInfo } = useTenantStore();
+  const { tenantInfo, fetchTenantInfo, applyBrandColors } = useTenantStore();
   const { isAuthenticated, user } = useAuthStore();
   const { items, openDrawer } = useCartStore();
 
   const [mounted, setMounted] = useState(false);
+  const [storeConfig, setStoreConfig] = useState<PublicStoreConfig | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [suggestions, setSuggestions] = useState<Product[]>([]);
   const [isSearching, setIsSearching] = useState(false);
@@ -35,7 +38,17 @@ export default function StoreLayout({ children }: { children: React.ReactNode })
 
   useEffect(() => {
     setMounted(true);
-  }, []);
+    fetchTenantInfo().catch(() => {});
+    settingsApi
+      .getPublicStoreConfig()
+      .then((cfg) => {
+        setStoreConfig(cfg);
+        if (cfg?.primaryColor) {
+          applyBrandColors(cfg.primaryColor);
+        }
+      })
+      .catch(() => {});
+  }, [fetchTenantInfo, applyBrandColors]);
 
   useEffect(() => {
     const onClickOutside = (e: MouseEvent) => {
@@ -82,22 +95,47 @@ export default function StoreLayout({ children }: { children: React.ReactNode })
     router.push(clean ? `/store?q=${encodeURIComponent(clean)}` : '/store');
   };
 
+  const activeLogoUrl = storeConfig?.logoUrl || tenantInfo?.logoUrl || null;
+  const activeName = storeConfig?.name || tenantInfo?.name || 'Livraria Virtual';
+  const freeThreshold =
+    storeConfig?.freeShippingThreshold ??
+    (typeof tenantInfo?.visualSettings?.freeShippingThreshold === 'number'
+      ? tenantInfo.visualSettings.freeShippingThreshold
+      : 150);
+  const topBannerText =
+    storeConfig?.topBarMessage ||
+    (typeof tenantInfo?.visualSettings?.topBarMessage === 'string'
+      ? tenantInfo.visualSettings.topBarMessage
+      : '') ||
+    (freeThreshold > 0
+      ? `Frete grátis em compras acima de ${formatCurrencyBRL(freeThreshold)} ou retirada presencial na livraria!`
+      : 'Entregas para todo o Brasil ou retirada presencial no balcão da livraria!');
+
   return (
     <div className="min-h-screen flex flex-col bg-background text-foreground">
       {/* Top Banner */}
       <div className="bg-primary text-primary-foreground py-1.5 px-4 text-center text-xs font-medium">
-        Frete grátis em compras acima de R$ 150,00 ou retirada presencial na Livraria Matriz!
+        {topBannerText}
       </div>
 
       {/* Main Store Header */}
       <header className="border-b border-border bg-card sticky top-0 z-30 shadow-sm">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
           <Link href="/store" className="flex items-center gap-2.5 shrink-0">
-            <div className="w-9 h-9 rounded-lg bg-primary text-primary-foreground flex items-center justify-center font-bold">
-              <BookOpen className="w-5 h-5" />
+            <div className="w-9 h-9 rounded-lg bg-primary text-primary-foreground flex items-center justify-center font-bold overflow-hidden">
+              {activeLogoUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={activeLogoUrl}
+                  alt={activeName}
+                  className="w-full h-full object-contain bg-white"
+                />
+              ) : (
+                <BookOpen className="w-5 h-5" />
+              )}
             </div>
             <span className="font-bold text-lg tracking-tight hidden sm:inline">
-              {tenantInfo?.name || 'Livraria Virtual'}
+              {activeName}
             </span>
           </Link>
 
@@ -211,10 +249,20 @@ export default function StoreLayout({ children }: { children: React.ReactNode })
       {/* Footer */}
       <footer className="border-t border-border bg-card py-8 mt-12 text-xs text-muted-foreground">
         <div className="max-w-7xl mx-auto px-4 text-center space-y-2">
-          <p>© 2026 {tenantInfo?.name || 'Livraria Matriz'}. Todos os direitos reservados.</p>
+          <p>
+            © 2026 {activeName}.{' '}
+            {storeConfig?.footerText || 'Todos os direitos reservados.'}
+          </p>
+          {(storeConfig?.address || storeConfig?.supportPhone || storeConfig?.supportEmail) && (
+            <p className="text-[11px] text-muted-foreground/90">
+              {[storeConfig.address, storeConfig.supportPhone, storeConfig.supportEmail]
+                .filter(Boolean)
+                .join(' • ')}
+            </p>
+          )}
           <p className="flex items-center justify-center gap-2">
             <Store className="w-3.5 h-3.5" />
-            Plataforma E-Commerce Headless Multi-Tenant
+            {storeConfig?.tagline || 'Plataforma E-Commerce Headless Multi-Tenant'}
           </p>
         </div>
       </footer>

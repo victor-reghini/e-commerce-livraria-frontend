@@ -36,8 +36,14 @@ export const budgetsApi = {
     return response.data;
   },
 
-  async invoiceBudget(id: string): Promise<CorporateBudget> {
-    const response = await apiClient.post<CorporateBudget>(`/api/v1/budgets/${id}/invoice`);
+  async invoiceBudget(
+    id: string,
+    payload?: { dueDays?: number; dueDate?: string }
+  ): Promise<CorporateBudget> {
+    const response = await apiClient.post<CorporateBudget>(
+      `/api/v1/budgets/${id}/invoice`,
+      payload ?? {}
+    );
     return response.data;
   },
 };

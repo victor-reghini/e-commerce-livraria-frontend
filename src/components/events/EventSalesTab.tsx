@@ -10,6 +10,7 @@ import { CurrencyInput } from '@/components/ui/currency-input';
 import { Label } from '@/components/ui/label';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
+import { Pagination, usePagination } from '@/components/ui/pagination';
 import { Plus, Edit2, Ban, X, Trash2, AlertCircle, ShoppingBag } from 'lucide-react';
 
 interface EventSalesTabProps {
@@ -70,6 +71,16 @@ export function EventSalesTab({ detail, onUpdated, onError, onSuccess }: EventSa
     [draftItems]
   );
   const draftTotal = Math.max(0, draftSubtotal - discount);
+
+  const {
+    page: salesPage,
+    setPage: setSalesPage,
+    pageSize: salesPageSize,
+    setPageSize: setSalesPageSize,
+    totalItems: salesTotalItems,
+    totalPages: salesTotalPages,
+    paginatedItems: paginatedSales,
+  } = usePagination(detail.sales, 15);
 
   const openNewSaleModal = () => {
     const first = detail.products.find((p) => p.currentStock > 0) || detail.products[0];
@@ -272,7 +283,7 @@ export function EventSalesTab({ detail, onUpdated, onError, onSuccess }: EventSa
                     </td>
                   </tr>
                 ) : (
-                  detail.sales.map((sale) => (
+                  paginatedSales.map((sale) => (
                     <tr key={sale.id} className="hover:bg-muted/30">
                       <td className="p-3 font-mono font-semibold text-primary">
                         {sale.saleNumber}
@@ -357,6 +368,15 @@ export function EventSalesTab({ detail, onUpdated, onError, onSuccess }: EventSa
                 </tr>
               </tfoot>
             </table>
+            <Pagination
+              page={salesPage}
+              totalPages={salesTotalPages}
+              totalItems={salesTotalItems}
+              pageSize={salesPageSize}
+              onPageChange={setSalesPage}
+              onPageSizeChange={setSalesPageSize}
+              pageSizeOptions={[10, 15, 30, 50]}
+            />
           </div>
         </CardContent>
       </Card>
