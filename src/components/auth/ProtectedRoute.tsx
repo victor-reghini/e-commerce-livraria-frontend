@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuthStore } from '@/lib/stores/authStore';
+import { getStoredAccessToken, clearStoredAuth } from '@/lib/api/tokens';
 import type { UserRole } from '@/types/auth';
 
 interface ProtectedRouteProps {
@@ -20,21 +21,38 @@ export function ProtectedRoute({
 }: ProtectedRouteProps) {
   const router = useRouter();
   const { user, isAuthenticated, isLoading } = useAuthStore();
+  const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
-    if (!isLoading && !isAuthenticated) {
-      router.push('/login');
+    setMounted(true);
+  }, []);
+
+  const hasToken = mounted && Boolean(getStoredAccessToken());
+
+  useEffect(() => {
+    if (!mounted || isLoading) return;
+
+    if (!isAuthenticated || !getStoredAccessToken()) {
+      clearStoredAuth();
+      useAuthStore.setState({
+        user: null,
+        accessToken: null,
+        refreshToken: null,
+        isAuthenticated: false,
+        isLoading: false,
+      });
+      router.replace('/login');
       return;
     }
 
-    if (!isLoading && user) {
+    if (user) {
       if (allowedRoles && !allowedRoles.includes(user.role)) {
-        router.push('/unauthorized');
+        router.replace('/unauthorized');
         return;
       }
 
       if (requireAdmin && !['SUPER_ADMIN', 'TENANT_ADMIN', 'STORE_MANAGER'].includes(user.role)) {
-        router.push('/unauthorized');
+        router.replace('/unauthorized');
         return;
       }
 
@@ -42,12 +60,12 @@ export function ProtectedRoute({
         requirePDV &&
         !['SUPER_ADMIN', 'TENANT_ADMIN', 'STORE_MANAGER', 'ATTENDANT'].includes(user.role)
       ) {
-        router.push('/unauthorized');
+        router.replace('/unauthorized');
       }
     }
-  }, [isLoading, isAuthenticated, user, allowedRoles, requireAdmin, requirePDV, router]);
+  }, [mounted, isLoading, isAuthenticated, user, allowedRoles, requireAdmin, requirePDV, router]);
 
-  if (isLoading || !isAuthenticated) {
+  if (!mounted || isLoading || !isAuthenticated || !hasToken) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-background">
         <div className="flex flex-col items-center gap-3">

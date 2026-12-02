@@ -5,6 +5,7 @@ import { stockApi } from '@/lib/api/stock';
 import { catalogApi } from '@/lib/api/catalog';
 import { useAuthStore } from '@/lib/stores/authStore';
 import { formatCurrencyBRL, formatCNPJ, formatDate } from '@/lib/utils/formatters';
+import { resolveSkuAvailableStock, enrichStockMapWithBundles } from '@/lib/utils/catalogHelpers';
 import type {
   Company,
   TaxRegime,
@@ -227,8 +228,7 @@ export default function StockAdminPage() {
 
     products.forEach((p) => {
       (p.skus || []).forEach((s) => {
-        const stock =
-          (s as unknown as { availableStock?: number }).availableStock ?? s.stockQuantity ?? 0;
+        const stock = resolveSkuAvailableStock(s, undefined, products);
         list.push({
           id: s.id,
           skuCode: s.skuCode,
@@ -329,10 +329,11 @@ export default function StockAdminPage() {
       .getCompanyAvailableStock(transferForm.originCompanyId)
       .then((map) => {
         if (!active) return;
-        setTransferOriginStockMap(map);
+        const enriched = enrichStockMapWithBundles(map, products);
+        setTransferOriginStockMap(enriched);
         setTransferQtyError(null);
         setTransferItemQtyErrors((prev) =>
-          transferForm.items.length > 0 ? validateItemsAgainstStock(transferForm.items, map) : prev
+          transferForm.items.length > 0 ? validateItemsAgainstStock(transferForm.items, enriched) : prev
         );
       })
       .catch(() => {
@@ -443,6 +444,7 @@ export default function StockAdminPage() {
     try {
       const freshStock = await stockApi
         .getCompanyAvailableStock(transferForm.originCompanyId)
+        .then((map) => enrichStockMapWithBundles(map, products))
         .catch(() => transferOriginStockMap);
       setTransferOriginStockMap(freshStock);
       const stockErrors = validateItemsAgainstStock(transferForm.items, freshStock);

@@ -1,8 +1,11 @@
 import axios from 'axios';
 import { apiClient } from './client';
+import { getStoredTenantId } from './tokens';
 import type {
   Product,
   ProductImage,
+  ProductType,
+  BundleType,
   EbookMetadata,
   Sku,
   KitVirtualStock,
@@ -10,6 +13,15 @@ import type {
   ImportSpreadsheetResult,
   PresignedUrlResponse,
 } from '@/types/catalog';
+
+function deriveS3KeyFromUrl(imageUrl: string, fallbackKey: string): string {
+  try {
+    const pathname = new URL(imageUrl).pathname.replace(/^\/+/, '');
+    return pathname || fallbackKey;
+  } catch {
+    return fallbackKey;
+  }
+}
 
 export const catalogApi = {
   // --- Produtos ---
@@ -179,15 +191,93 @@ export const catalogApi = {
   },
 
   async createKit(data: {
-    productId: string;
+    title: string;
     skuCode: string;
-    isbn: string;
+    isbn?: string;
+    barcode?: string;
+    categoryId?: string;
+    synopsis?: string;
     price: number;
-    costPrice: number;
-    items: Array<{ skuId: string; quantity: number }>;
-  }): Promise<Sku> {
-    const response = await apiClient.post<Sku>('/api/v1/products/kits', data);
-    return response.data;
+    costPrice?: number;
+    weightGrams?: number;
+    items: Array<{
+      itemSkuId: string;
+      quantity: number;
+      bundleType?: BundleType;
+      discountPercentage?: number;
+    }>;
+    images?: Array<{ imageUrl: string; s3Key?: string }>;
+  }): Promise<Product> {
+    const tenantId = getStoredTenantId();
+    const response = await apiClient.post<Product>('/api/v1/products', {
+      tenantId,
+      title: data.title.trim(),
+      synopsis: data.synopsis?.trim() || undefined,
+      categoryId: data.categoryId || undefined,
+      productType: 'BUNDLE' as ProductType,
+      authors: [],
+      initialSkus: [
+        {
+          tenantId,
+          skuCode: data.skuCode.trim().toUpperCase(),
+          barcode: data.barcode?.trim() || undefined,
+          isbn: data.isbn?.trim() || undefined,
+          bindingType: 'OUTRO',
+          weightGrams: Math.max(0, Math.round(data.weightGrams ?? 0)),
+          price: data.price,
+          costPrice: data.costPrice ?? 0,
+          ncm: '4901.99.00',
+          cfop: '5102',
+          bundleItems: data.items.map((it) => ({
+            itemSkuId: it.itemSkuId,
+            quantity: Math.max(1, Math.round(it.quantity)),
+            bundleType: it.bundleType ?? 'DYNAMIC_VIRTUAL',
+            discountPercentage: it.discountPercentage ?? 0,
+          })),
+        },
+      ],
+    });
+
+    const created = response.data;
+    const seenUrls = new Set<string>();
+    const uniqueImages = (data.images || []).filter((img) => {
+      const url = img.imageUrl?.trim();
+      if (!url || seenUrls.has(url)) return false;
+      seenUrls.add(url);
+      return true;
+    });
+
+    if (uniqueImages.length > 0) {
+      const kitSkuId = created.skus?.[0]?.id;
+      let registeredAny = false;
+      for (let idx = 0; idx < uniqueImages.length; idx++) {
+        const img = uniqueImages[idx];
+        const imageUrl = img.imageUrl.trim();
+        try {
+          await this.registerProductImage(created.id, {
+            skuId: kitSkuId,
+            s3Key:
+              img.s3Key?.trim() ||
+              deriveS3KeyFromUrl(imageUrl, `kits/${created.id}/item-${idx + 1}.jpg`),
+            imageUrl,
+            primary: idx === 0,
+          });
+          registeredAny = true;
+        } catch {
+          // Não bloqueia a criação do kit se alguma imagem falhar ao vincular
+        }
+      }
+
+      if (registeredAny) {
+        try {
+          return await this.getProductById(created.id);
+        } catch {
+          return created;
+        }
+      }
+    }
+
+    return created;
   },
 
   // --- Importação em Lote de Planilhas (Streaming XLSX/CSV) ---

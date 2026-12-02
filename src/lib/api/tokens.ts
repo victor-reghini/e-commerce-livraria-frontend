@@ -2,6 +2,7 @@ const ACCESS_TOKEN_KEY = 'ecommerce_access_token';
 const REFRESH_TOKEN_KEY = 'ecommerce_refresh_token';
 const TENANT_ID_KEY = 'ecommerce_tenant_id';
 const ACTIVE_BRANCH_ID_KEY = 'ecommerce_active_branch_id';
+const AUTH_STORAGE_KEY = 'ecommerce_auth_storage';
 
 export const DEFAULT_TENANT_ID =
   process.env.NEXT_PUBLIC_DEFAULT_TENANT_ID || '00000000-0000-0000-0000-000000000001';
@@ -47,10 +48,28 @@ export function setStoredBranchId(branchId: string): void {
   localStorage.setItem(ACTIVE_BRANCH_ID_KEY, branchId);
 }
 
+export function isJwtExpired(token: string | null, skewSeconds = 5): boolean {
+  if (!token) return true;
+  const parts = token.split('.');
+  if (parts.length !== 3) return false;
+  try {
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), '=');
+    const payload = JSON.parse(atob(padded)) as { exp?: unknown };
+    if (typeof payload.exp === 'number') {
+      return payload.exp * 1000 <= Date.now() + skewSeconds * 1000;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 export function clearStoredAuth(): void {
   if (typeof window === 'undefined') return;
   localStorage.removeItem(ACCESS_TOKEN_KEY);
   localStorage.removeItem(REFRESH_TOKEN_KEY);
+  localStorage.removeItem(AUTH_STORAGE_KEY);
   document.cookie = 'access_token=; path=/; max-age=0; SameSite=Lax';
 }
 

@@ -1,3 +1,5 @@
+import type { Product, Sku } from '@/types/catalog';
+
 const RAW_FILE_LINE_PATTERNS = [
   /^sum[aá]rio\s*\/\s*pr[eé]via\s*\(pdf\)\s*:/i,
   /^arquivos?\s+complementares?\s*\(e-?book\)\s*:/i,
@@ -55,4 +57,78 @@ export function extractPreviewLinksFromCatalogingSheet(
   }
 
   return results;
+}
+
+/**
+ * Resolve o estoque disponível de um SKU.
+ * Para kits sem saldo próprio definido, calcula a quantidade disponível pelo
+ * mínimo de kits montáveis a partir do estoque dos itens constituintes.
+ */
+export function resolveSkuAvailableStock(
+  sku: Sku,
+  stockMap?: Record<string, number>,
+  allProducts?: Product[]
+): number {
+  const hasDirectInMap = Boolean(
+    stockMap && Object.prototype.hasOwnProperty.call(stockMap, sku.id)
+  );
+  const directStock = hasDirectInMap
+    ? stockMap![sku.id]
+    : (sku.availableStock ?? sku.stockQuantity);
+
+  const isKit =
+    Boolean(sku.isBundle || sku.isKit) &&
+    Boolean(sku.bundleItems && sku.bundleItems.length > 0);
+
+  if (!isKit) {
+    return Math.max(0, directStock ?? 0);
+  }
+
+  if (directStock !== undefined && directStock !== null && directStock > 0) {
+    return directStock;
+  }
+
+  let minKits = Infinity;
+  for (const item of sku.bundleItems || []) {
+    let componentStock = 0;
+    if (stockMap && Object.prototype.hasOwnProperty.call(stockMap, item.itemSkuId)) {
+      componentStock = stockMap[item.itemSkuId];
+    } else if (allProducts) {
+      for (const p of allProducts) {
+        const matched = p.skus?.find((s) => s.id === item.itemSkuId);
+        if (matched) {
+          componentStock = matched.availableStock ?? matched.stockQuantity ?? 0;
+          break;
+        }
+      }
+    }
+    const possible = Math.floor(Math.max(0, componentStock) / Math.max(1, item.quantity));
+    if (possible < minKits) {
+      minKits = possible;
+    }
+  }
+
+  return minKits === Infinity ? 0 : Math.max(0, minKits);
+}
+
+/**
+ * Preenche no mapa de estoque por empresa a disponibilidade virtual de kits
+ * que não possuem saldo próprio positivo cadastrado.
+ */
+export function enrichStockMapWithBundles(
+  stockMap: Record<string, number>,
+  products: Product[]
+): Record<string, number> {
+  const enriched: Record<string, number> = { ...stockMap };
+  for (const p of products) {
+    for (const s of p.skus || []) {
+      const isKit =
+        Boolean(s.isBundle || s.isKit) &&
+        Boolean(s.bundleItems && s.bundleItems.length > 0);
+      if (isKit && (enriched[s.id] ?? 0) <= 0) {
+        enriched[s.id] = resolveSkuAvailableStock(s, stockMap, products);
+      }
+    }
+  }
+  return enriched;
 }

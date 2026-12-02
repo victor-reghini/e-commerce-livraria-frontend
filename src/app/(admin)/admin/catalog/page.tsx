@@ -1,10 +1,14 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { catalogApi } from '@/lib/api/catalog';
+import { stockApi } from '@/lib/api/stock';
 import { taxonomyApi } from '@/lib/api/taxonomy';
+import { getStoredBranchId } from '@/lib/api/tokens';
+import { useAuthStore } from '@/lib/stores/authStore';
 import { validateISBN, formatISBN } from '@/lib/utils/isbn';
 import { formatCurrencyBRL } from '@/lib/utils/formatters';
+import { resolveSkuAvailableStock } from '@/lib/utils/catalogHelpers';
 import type {
   Product,
   Sku,
@@ -62,12 +66,59 @@ function formatBytes(bytes?: number): string {
   return `${Math.max(1, Math.round(bytes / 1024))} KB`;
 }
 
-function resolveProductCover(prod: Product): string | undefined {
-  return prod.coverUrl || prod.skus?.find((s) => s.coverUrl)?.coverUrl || undefined;
+function extractSkuImages(
+  prod: Product,
+  sku: Sku
+): Array<{ imageUrl: string; s3Key?: string }> {
+  const source = sku.images && sku.images.length > 0 ? sku.images : prod.images || [];
+  const sorted = [...source].sort((a, b) => {
+    if (a.primary !== b.primary) return a.primary ? -1 : 1;
+    return (a.displayOrder ?? 0) - (b.displayOrder ?? 0);
+  });
+
+  const seen = new Set<string>();
+  const collected: Array<{ imageUrl: string; s3Key?: string }> = [];
+  for (const img of sorted) {
+    const url = img.imageUrl?.trim();
+    if (!url || seen.has(url)) continue;
+    seen.add(url);
+    collected.push({ imageUrl: url, s3Key: img.s3Key });
+  }
+
+  if (collected.length === 0) {
+    const fallbackUrl = (sku.coverUrl || prod.coverUrl)?.trim();
+    if (fallbackUrl) {
+      collected.push({ imageUrl: fallbackUrl });
+    }
+  }
+
+  return collected;
+}
+
+function resolveProductCover(prod: Product, allProducts?: Product[]): string | undefined {
+  const direct = prod.coverUrl || prod.skus?.find((s) => s.coverUrl)?.coverUrl;
+  if (direct) return direct;
+
+  if (allProducts) {
+    const bundleItems = prod.skus?.flatMap((s) => s.bundleItems || []) || [];
+    for (const bi of bundleItems) {
+      for (const candidateProd of allProducts) {
+        const matchedSku = candidateProd.skus?.find((s) => s.id === bi.itemSkuId);
+        if (matchedSku) {
+          const itemCover = matchedSku.coverUrl || candidateProd.coverUrl;
+          if (itemCover) return itemCover;
+        }
+      }
+    }
+  }
+
+  return undefined;
 }
 
 export default function CatalogPage() {
+  const activeBranchId = useAuthStore((state) => state.activeBranchId);
   const [products, setProducts] = useState<Product[]>([]);
+  const [catalogStockMap, setCatalogStockMap] = useState<Record<string, number>>({});
   const [categories, setCategories] = useState<Category[]>([]);
   const [authors, setAuthors] = useState<Author[]>([]);
   const [publishers, setPublishers] = useState<Publisher[]>([]);
@@ -117,14 +168,19 @@ export default function CatalogPage() {
 
   // Construtor Visual de Kit State
   const [kitForm, setKitForm] = useState({
-    title: 'Kit Especial de Livros',
-    skuCode: 'KIT-COLECAO-01',
-    isbn: '9788535902778',
-    price: 99.9,
-    costPrice: 45.0,
+    title: '',
+    skuCode: '',
+    isbn: '',
+    categoryId: '',
+    price: 0,
     items: [] as KitConstituentItem[],
   });
-  const [invoicedTotalSim, setInvoicedTotalSim] = useState<number>(99.9);
+  const [kitPriceTouched, setKitPriceTouched] = useState(false);
+  const [kitItemSearch, setKitItemSearch] = useState('');
+  const [kitStockMap, setKitStockMap] = useState<Record<string, number>>({});
+  const [isLoadingKitStock, setIsLoadingKitStock] = useState(false);
+  const [isSavingKit, setIsSavingKit] = useState(false);
+  const [kitError, setKitError] = useState<string | null>(null);
   const [fiscalDecomp, setFiscalDecomp] = useState<FiscalDecomposition | null>(null);
 
   // Importação em Lote State
@@ -161,9 +217,45 @@ export default function CatalogPage() {
     }
   };
 
+  const loadCatalogStock = useCallback(
+    async (preferredCompanyId?: string | null): Promise<Record<string, number>> => {
+      try {
+        let companyId = preferredCompanyId || getStoredBranchId();
+        if (!companyId) {
+          const companies = await stockApi.listCompanies().catch(() => []);
+          const activeCompany = companies.find((c) => c.active) || companies[0];
+          companyId = activeCompany?.id ?? null;
+        }
+        if (!companyId) return {};
+        const stockMap = await stockApi.getCompanyAvailableStock(companyId);
+        const normalized = stockMap || {};
+        setCatalogStockMap(normalized);
+        return normalized;
+      } catch {
+        return {};
+      }
+    },
+    []
+  );
+
   useEffect(() => {
     loadData();
   }, []);
+
+  useEffect(() => {
+    loadCatalogStock(activeBranchId);
+  }, [activeBranchId, loadCatalogStock]);
+
+  useEffect(() => {
+    if (!isKitModalOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !isSavingKit) {
+        setIsKitModalOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isKitModalOpen, isSavingKit]);
 
   // --- Handlers de Produto & SKU ---
   const handleOpenCreateProduct = () => {
@@ -358,66 +450,288 @@ export default function CatalogPage() {
   };
 
   // --- Construtor de Kits & Decomposição Fiscal ---
-  const handleOpenKitBuilder = () => {
-    // Pega todos os SKUs disponíveis no catálogo para permitir seleção
-    const allSkus = products.flatMap((p) =>
-      p.skus.map((s) => ({
-        skuId: s.id,
-        skuCode: s.skuCode,
-        title: `${p.title} (${s.bindingType})`,
-        quantity: 1,
-        unitPrice: s.price,
-      }))
+  const selectableKitSkus = useMemo(() => {
+    return products
+      .filter((p) => p.productType !== 'BUNDLE')
+      .flatMap((p) =>
+        (p.skus || [])
+          .filter((s) => !s.isBundle && !s.isKit)
+          .map((s) => {
+            const images = extractSkuImages(p, s);
+            return {
+              skuId: s.id,
+              skuCode: s.skuCode,
+              isbn: s.isbn || '',
+              title: `${p.title} (${s.bindingType})`,
+              unitPrice: s.price,
+              costPrice: s.costPrice || 0,
+              weightGrams: s.weightGrams || 0,
+              ncm: s.ncm || '4901.99.00',
+              coverUrl: images[0]?.imageUrl,
+              images,
+            };
+          })
+      );
+  }, [products]);
+
+  const kitInheritedImages = useMemo(() => {
+    const seen = new Set<string>();
+    const result: Array<{ imageUrl: string; s3Key?: string }> = [];
+    for (const it of kitForm.items) {
+      const list = it.images && it.images.length > 0 ? it.images : it.coverUrl ? [{ imageUrl: it.coverUrl }] : [];
+      for (const img of list) {
+        const url = img.imageUrl?.trim();
+        if (!url || seen.has(url)) continue;
+        seen.add(url);
+        result.push({ imageUrl: url, s3Key: img.s3Key });
+      }
+    }
+    return result;
+  }, [kitForm.items]);
+
+  const filteredSelectableKitSkus = useMemo(() => {
+    const term = kitItemSearch.trim().toLowerCase();
+    if (!term) return selectableKitSkus;
+    return selectableKitSkus.filter(
+      (s) =>
+        s.title.toLowerCase().includes(term) ||
+        s.skuCode.toLowerCase().includes(term) ||
+        s.isbn.toLowerCase().includes(term)
     );
+  }, [selectableKitSkus, kitItemSearch]);
 
+  const virtualStockSummary = useMemo(() => {
+    if (kitForm.items.length === 0) {
+      return {
+        available: null as number | null,
+        subtitle: 'Adicione itens para calcular o saldo',
+      };
+    }
+    if (isLoadingKitStock) {
+      return {
+        available: null as number | null,
+        subtitle: 'Consultando estoque disponível...',
+      };
+    }
+
+    let minAvailable = Infinity;
+    let bottleneckCode = '';
+    let bottleneckStock = 0;
+
+    for (const it of kitForm.items) {
+      const stock = kitStockMap[it.skuId] ?? 0;
+      const possible = Math.floor(stock / Math.max(1, it.quantity));
+      if (possible < minAvailable) {
+        minAvailable = possible;
+        bottleneckCode = it.skuCode;
+        bottleneckStock = stock;
+      }
+    }
+
+    return {
+      available: minAvailable === Infinity ? 0 : Math.max(0, minAvailable),
+      subtitle: bottleneckCode
+        ? `Gargalo: ${bottleneckCode} (${bottleneckStock} un em estoque)`
+        : 'Calculado pelo estoque mínimo dos componentes',
+    };
+  }, [kitForm.items, kitStockMap, isLoadingKitStock]);
+
+  const handleOpenKitBuilder = async () => {
     setKitForm({
-      title: 'Box Obras Primas de Machado de Assis',
-      skuCode: 'KIT-MACHADO-BOX',
-      isbn: '9788535900001',
-      price: 89.9,
-      costPrice: 40.0,
-      items: allSkus.slice(0, 2),
+      title: '',
+      skuCode: '',
+      isbn: '',
+      categoryId: '',
+      price: 0,
+      items: [],
     });
-
-    handleSimulateDecomposition(89.9, allSkus.slice(0, 2));
+    setKitPriceTouched(false);
+    setKitItemSearch('');
+    setKitError(null);
+    setFiscalDecomp(null);
+    setKitStockMap(catalogStockMap);
     setIsKitModalOpen(true);
+
+    setIsLoadingKitStock(true);
+    try {
+      const fresh = await loadCatalogStock(activeBranchId);
+      setKitStockMap(fresh);
+    } finally {
+      setIsLoadingKitStock(false);
+    }
+  };
+
+  const applyKitItemsUpdate = (
+    nextItems: KitConstituentItem[],
+    priceTouched = kitPriceTouched,
+    currentPrice = kitForm.price
+  ) => {
+    const nextPrice = priceTouched
+      ? currentPrice
+      : Math.round(nextItems.reduce((acc, it) => acc + it.unitPrice * it.quantity, 0) * 100) / 100;
+
+    setKitForm((prev) => ({
+      ...prev,
+      price: nextPrice,
+      items: nextItems,
+    }));
+    handleSimulateDecomposition(nextPrice, nextItems);
+  };
+
+  const handleAddKitItem = (sku: (typeof selectableKitSkus)[number]) => {
+    setKitError(null);
+    const existing = kitForm.items.find((it) => it.skuId === sku.skuId);
+    const nextItems = existing
+      ? kitForm.items.map((it) =>
+          it.skuId === sku.skuId ? { ...it, quantity: it.quantity + 1 } : it
+        )
+      : [
+          ...kitForm.items,
+          {
+            skuId: sku.skuId,
+            skuCode: sku.skuCode,
+            title: sku.title,
+            quantity: 1,
+            unitPrice: sku.unitPrice,
+            costPrice: sku.costPrice,
+            weightGrams: sku.weightGrams,
+            ncm: sku.ncm,
+            coverUrl: sku.coverUrl,
+            images: sku.images,
+          },
+        ];
+
+    applyKitItemsUpdate(nextItems);
+  };
+
+  const handleUpdateKitItemQty = (skuId: string, qty: number) => {
+    const safeQty = Math.max(1, Math.floor(qty) || 1);
+    const nextItems = kitForm.items.map((it) =>
+      it.skuId === skuId ? { ...it, quantity: safeQty } : it
+    );
+    applyKitItemsUpdate(nextItems);
+  };
+
+  const handleRemoveKitItem = (skuId: string) => {
+    const nextItems = kitForm.items.filter((it) => it.skuId !== skuId);
+    applyKitItemsUpdate(nextItems);
   };
 
   const handleSimulateDecomposition = (total: number, items: KitConstituentItem[]) => {
-    if (items.length === 0) return;
+    if (items.length === 0) {
+      setFiscalDecomp(null);
+      return;
+    }
+
     const sumOriginal = items.reduce((acc, it) => acc + it.unitPrice * it.quantity, 0);
 
     let allocatedTotal = 0;
-    const decompItems = items.map((it) => {
-      const prop = (it.unitPrice * it.quantity) / (sumOriginal || 1);
-      const calculated = Math.round(total * prop * 100) / 100;
-      allocatedTotal += calculated;
+    const decompItems = items.map((it, idx) => {
+      const isLast = idx === items.length - 1;
+      const prop =
+        sumOriginal > 0 ? (it.unitPrice * it.quantity) / sumOriginal : 1 / items.length;
+      const rawCalculated = Math.round(total * prop * 100) / 100;
+      if (!isLast) {
+        allocatedTotal = Math.round((allocatedTotal + rawCalculated) * 100) / 100;
+      }
       return {
         skuId: it.skuId,
         skuCode: it.skuCode,
         title: it.title,
-        ncm: '4901.99.00',
+        ncm: it.ncm || '4901.99.00',
         origin: '0 - Nacional',
         quantity: it.quantity,
         unitProportion: prop,
-        calculatedTotal: calculated,
+        calculatedTotal: isLast ? Math.round((total - allocatedTotal) * 100) / 100 : rawCalculated,
         roundingAdjustmentCents: 0,
       };
     });
 
-    // Ajuste de centavos (Penny Rounding) no primeiro item para bater o total
-    const diff = Math.round((total - allocatedTotal) * 100) / 100;
-    if (decompItems.length > 0) {
-      decompItems[0].calculatedTotal += diff;
-      decompItems[0].roundingAdjustmentCents = Math.round(diff * 100);
-    }
+    const lastIdx = decompItems.length - 1;
+    const lastItem = decompItems[lastIdx];
+    const unadjustedLast = Math.round(total * lastItem.unitProportion * 100) / 100;
+    const diffCents = Math.round((lastItem.calculatedTotal - unadjustedLast) * 100);
+    lastItem.roundingAdjustmentCents = diffCents;
 
     setFiscalDecomp({
-      kitSkuId: 'KIT-SIMULADO',
+      kitSkuId: kitForm.skuCode || 'KIT-SIMULADO',
       invoicedTotal: total,
       items: decompItems,
-      totalRoundingAdjustmentCents: Math.round(diff * 100),
+      totalRoundingAdjustmentCents: diffCents,
     });
+  };
+
+  const handleSaveKit = async () => {
+    setKitError(null);
+
+    if (!kitForm.title.trim()) {
+      setKitError('Informe o título do kit.');
+      return;
+    }
+    if (!kitForm.skuCode.trim()) {
+      setKitError('Informe o código SKU do kit.');
+      return;
+    }
+    if (kitForm.items.length === 0) {
+      setKitError('Adicione pelo menos um item constituinte ao kit.');
+      return;
+    }
+    if (kitForm.price <= 0) {
+      setKitError('O preço de venda do kit deve ser maior que zero.');
+      return;
+    }
+    if (kitForm.isbn.trim()) {
+      const isbnValidation = validateISBN(kitForm.isbn.trim());
+      if (!isbnValidation.isValid) {
+        setKitError(isbnValidation.message || 'O ISBN informado é inválido.');
+        return;
+      }
+    }
+
+    const totalCostPrice =
+      Math.round(
+        kitForm.items.reduce((acc, it) => acc + (it.costPrice ?? 0) * it.quantity, 0) * 100
+      ) / 100;
+    const totalWeightGrams = Math.round(
+      kitForm.items.reduce((acc, it) => acc + (it.weightGrams ?? 0) * it.quantity, 0)
+    );
+
+    setIsSavingKit(true);
+    try {
+      const createdKit = await catalogApi.createKit({
+        title: kitForm.title,
+        skuCode: kitForm.skuCode,
+        isbn: kitForm.isbn.trim() || undefined,
+        categoryId: kitForm.categoryId || undefined,
+        price: kitForm.price,
+        costPrice: totalCostPrice,
+        weightGrams: totalWeightGrams,
+        items: kitForm.items.map((it) => ({
+          itemSkuId: it.skuId,
+          quantity: it.quantity,
+          bundleType: 'DYNAMIC_VIRTUAL',
+          discountPercentage: 0,
+        })),
+        images: kitInheritedImages,
+      });
+      setProducts((prev) => [createdKit, ...prev]);
+      setIsKitModalOpen(false);
+    } catch (err: unknown) {
+      let msg = 'Falha ao salvar o kit virtual no catálogo.';
+      if (err && typeof err === 'object' && 'response' in err) {
+        const resp = (err as { response?: { status?: number; data?: { message?: string } } }).response;
+        if (resp?.data?.message) {
+          msg = resp.data.message;
+        } else if (resp?.status === 401 || resp?.status === 403) {
+          msg = 'Sessão expirada ou sem permissão para criar kits. Faça login novamente.';
+        }
+      } else if (err instanceof Error) {
+        msg = err.message;
+      }
+      setKitError(msg);
+    } finally {
+      setIsSavingKit(false);
+    }
   };
 
   // --- Importação em Lote ---
@@ -481,7 +795,7 @@ export default function CatalogPage() {
           (s.isbn || '').includes(searchQuery)
       );
     const matchesCategory = selectedCategoryFilter ? p.categoryId === selectedCategoryFilter : true;
-    const hasCover = Boolean(resolveProductCover(p));
+    const hasCover = Boolean(resolveProductCover(p, products));
     const hasEbook = (p.skus || []).some((s) => Boolean(s.ebookMetadata) || Boolean(s.isEbook));
     const hasAttachments = (p.skus || []).some((s) => (s.attachments?.length || 0) > 0);
     const matchesMedia =
@@ -640,7 +954,7 @@ export default function CatalogPage() {
                     const skus = prod.skus || [];
                     const minPrice = skus.length ? Math.min(...skus.map((s) => s.price)) : 0;
                     const maxPrice = skus.length ? Math.max(...skus.map((s) => s.price)) : 0;
-                    const coverUrl = resolveProductCover(prod);
+                    const coverUrl = resolveProductCover(prod, products);
 
                     return (
                       <tr key={prod.id} className="hover:bg-muted/30 transition-colors">
@@ -670,6 +984,14 @@ export default function CatalogPage() {
                             <div className="min-w-0">
                               <div className="font-semibold text-foreground flex items-center gap-2 flex-wrap">
                                 <span>{prod.title}</span>
+                                {(prod.productType === 'BUNDLE' || skus.some((s) => s.isBundle)) && (
+                                  <Badge
+                                    variant="secondary"
+                                    className="text-[10px] py-0 px-1.5 bg-purple-500/10 text-purple-700 dark:text-purple-300 border-purple-500/20"
+                                  >
+                                    Kit Virtual
+                                  </Badge>
+                                )}
                                 {!prod.active && (
                                   <Badge variant="outline" className="text-[10px] py-0 px-1.5 text-amber-600 border-amber-500/40">
                                     Privado
@@ -686,7 +1008,9 @@ export default function CatalogPage() {
                         <td className="px-6 py-4">
                           <div className="flex flex-wrap gap-1.5">
                             {skus.map((sku) => {
-                              const stockQty = sku.availableStock ?? sku.stockQuantity ?? 0;
+                              const stockQty = resolveSkuAvailableStock(sku, catalogStockMap, products);
+                              const isKitDerivedStock =
+                                Boolean(sku.isBundle || sku.isKit) && !(catalogStockMap[sku.id] > 0);
                               const ebook = sku.ebookMetadata;
                               const atts = sku.attachments || [];
                               return (
@@ -698,7 +1022,14 @@ export default function CatalogPage() {
                                     <Badge variant="secondary" className="text-[10px] py-0 px-1">
                                       {sku.bindingType}
                                     </Badge>
-                                    <span className="text-muted-foreground text-[11px]">
+                                    <span
+                                      className="text-muted-foreground text-[11px]"
+                                      title={
+                                        isKitDerivedStock
+                                          ? 'Calculado pelo estoque dos componentes do kit'
+                                          : undefined
+                                      }
+                                    >
                                       Estoque: <strong>{stockQty}</strong>
                                     </span>
                                   </div>
@@ -924,7 +1255,7 @@ export default function CatalogPage() {
                           {formatCurrencyBRL(sku.price || 0)}
                         </span>
                         <span className="text-muted-foreground">
-                          Qtd: {sku.availableStock ?? sku.stockQuantity ?? 0}
+                          Qtd: {resolveSkuAvailableStock(sku as Sku, catalogStockMap, products)}
                         </span>
                       </div>
                       <div className="flex items-center gap-2">
@@ -1302,43 +1633,101 @@ export default function CatalogPage() {
                 <Boxes className="w-5 h-5 text-purple-600" />
                 Construtor Visual de Kits & Rateio Fiscal
               </h2>
-              <button onClick={() => setIsKitModalOpen(false)} className="text-muted-foreground hover:text-foreground">
+              <button
+                type="button"
+                disabled={isSavingKit}
+                onClick={() => setIsKitModalOpen(false)}
+                className="text-muted-foreground hover:text-foreground disabled:opacity-50"
+                aria-label="Fechar construtor de kits"
+              >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             <div className="overflow-y-auto p-6 space-y-6 flex-1">
+              {kitError && (
+                <div className="p-3 rounded-lg bg-destructive/10 border border-destructive/20 text-destructive text-xs flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{kitError}</span>
+                </div>
+              )}
+
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div className="space-y-1">
-                  <Label className="text-xs">Título do Kit</Label>
+                  <Label htmlFor="kit-title" className="text-xs">
+                    Título do Kit *
+                  </Label>
                   <Input
+                    id="kit-title"
+                    placeholder="Ex: Coleção Origens da Educação"
                     value={kitForm.title}
                     onChange={(e) => setKitForm({ ...kitForm, title: e.target.value })}
                   />
                 </div>
                 <div className="space-y-1">
-                  <Label className="text-xs">Código SKU do Kit</Label>
+                  <Label htmlFor="kit-sku" className="text-xs">
+                    Código SKU do Kit *
+                  </Label>
                   <Input
+                    id="kit-sku"
+                    placeholder="Ex: KIT-ORIGENS-BOX"
                     value={kitForm.skuCode}
                     onChange={(e) => setKitForm({ ...kitForm, skuCode: e.target.value.toUpperCase() })}
                     className="font-mono"
                   />
                 </div>
                 <div className="space-y-1">
-                  <Label className="text-xs">Preço de Venda do Kit</Label>
+                  <Label htmlFor="kit-price" className="text-xs">
+                    Preço de Venda do Kit *
+                  </Label>
                   <CurrencyInput
-                    value={invoicedTotalSim}
+                    id="kit-price"
+                    value={kitForm.price}
                     onValueChange={(val) => {
-                      setInvoicedTotalSim(val);
+                      setKitPriceTouched(true);
+                      setKitForm((prev) => ({ ...prev, price: val }));
                       handleSimulateDecomposition(val, kitForm.items);
                     }}
                   />
                 </div>
               </div>
 
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-1">
+                  <Label htmlFor="kit-category" className="text-xs">
+                    Categoria (opcional)
+                  </Label>
+                  <select
+                    id="kit-category"
+                    value={kitForm.categoryId}
+                    onChange={(e) => setKitForm({ ...kitForm, categoryId: e.target.value })}
+                    className="flex h-10 w-full rounded-md border border-input bg-card px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+                  >
+                    <option value="">Sem categoria</option>
+                    {categories.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="kit-isbn" className="text-xs">
+                    ISBN do Kit (opcional)
+                  </Label>
+                  <Input
+                    id="kit-isbn"
+                    placeholder="Ex: 9788535902778"
+                    value={kitForm.isbn}
+                    onChange={(e) => setKitForm({ ...kitForm, isbn: formatISBN(e.target.value) })}
+                    className="font-mono"
+                  />
+                </div>
+              </div>
+
               {/* Saldo Virtual Disponível Calculado */}
               <Card className="bg-purple-500/5 border-purple-500/20">
-                <CardContent className="p-4 flex items-center justify-between">
+                <CardContent className="p-4 flex items-center justify-between gap-4">
                   <div className="flex items-center gap-3">
                     <div className="p-2 rounded-lg bg-purple-500/10 text-purple-600">
                       <PackageCheck className="w-6 h-6" />
@@ -1350,46 +1739,226 @@ export default function CatalogPage() {
                       </p>
                     </div>
                   </div>
-                  <div className="text-right">
-                    <span className="text-2xl font-extrabold text-purple-600">18 un</span>
-                    <p className="text-[10px] text-muted-foreground">Gargalo: LIV-DC-CAPAD</p>
+                  <div className="text-right shrink-0">
+                    <span className="text-2xl font-extrabold text-purple-600">
+                      {virtualStockSummary.available === null ? '--' : `${virtualStockSummary.available} un`}
+                    </span>
+                    <p className="text-[11px] text-muted-foreground">{virtualStockSummary.subtitle}</p>
                   </div>
                 </CardContent>
               </Card>
 
+              {/* Seletor de Livros / SKUs do Catálogo */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <h4 className="text-xs font-bold text-foreground uppercase">
+                    Adicionar Livros / SKUs ao Kit
+                  </h4>
+                  <span className="text-[11px] text-muted-foreground">
+                    {selectableKitSkus.length} SKU(s) disponíveis no catálogo
+                  </span>
+                </div>
+                <div className="relative">
+                  <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+                  <Input
+                    placeholder="Buscar livro por título, SKU ou ISBN..."
+                    value={kitItemSearch}
+                    onChange={(e) => setKitItemSearch(e.target.value)}
+                    className="pl-9 h-9 text-xs"
+                  />
+                </div>
+                <div className="border border-border rounded-lg max-h-44 overflow-y-auto divide-y divide-border bg-muted/10">
+                  {filteredSelectableKitSkus.length === 0 ? (
+                    <div className="p-4 text-center text-xs text-muted-foreground">
+                      {selectableKitSkus.length === 0
+                        ? 'Nenhum SKU simples cadastrado no catálogo.'
+                        : 'Nenhum SKU encontrado para a busca.'}
+                    </div>
+                  ) : (
+                    filteredSelectableKitSkus.map((sku) => {
+                      const inKit = kitForm.items.find((it) => it.skuId === sku.skuId);
+                      const hasStock = !isLoadingKitStock && sku.skuId in kitStockMap;
+                      const stockQty = kitStockMap[sku.skuId] ?? 0;
+                      return (
+                        <div
+                          key={sku.skuId}
+                          className="p-2.5 flex items-center justify-between gap-3 text-xs hover:bg-muted/30"
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                            {sku.coverUrl ? (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img
+                                src={sku.coverUrl}
+                                alt={sku.title}
+                                className="w-8 h-10 object-cover rounded border border-border shrink-0 bg-muted"
+                              />
+                            ) : (
+                              <div className="w-8 h-10 rounded border border-dashed border-border bg-muted/40 flex items-center justify-center text-muted-foreground shrink-0">
+                                <BookOpen className="w-3.5 h-3.5 opacity-60" />
+                              </div>
+                            )}
+                            <div className="min-w-0 flex-1">
+                              <p className="font-medium text-foreground truncate">{sku.title}</p>
+                              <div className="flex items-center gap-2 text-[11px] text-muted-foreground mt-0.5 flex-wrap">
+                                <span className="font-mono text-primary">{sku.skuCode}</span>
+                                <span>{formatCurrencyBRL(sku.unitPrice)}</span>
+                                {hasStock && <span>Estoque: {stockQty} un</span>}
+                              </div>
+                            </div>
+                          </div>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant={inKit ? 'secondary' : 'outline'}
+                            className="h-7 px-2.5 text-xs shrink-0"
+                            onClick={() => handleAddKitItem(sku)}
+                          >
+                            <Plus className="w-3.5 h-3.5 mr-1" />
+                            {inKit ? `Adicionar (${inKit.quantity})` : 'Adicionar'}
+                          </Button>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+
               {/* Tabela de Itens Constituintes */}
               <div>
                 <h4 className="text-xs font-bold text-foreground uppercase mb-2">
-                  Itens Constituintes do Kit
+                  Itens Constituintes do Kit ({kitForm.items.length})
                 </h4>
                 <div className="border border-border rounded-lg overflow-hidden text-xs">
                   <table className="w-full text-left">
                     <thead className="bg-muted text-muted-foreground">
                       <tr>
                         <th className="p-3">Item / SKU</th>
-                        <th className="p-3">Qtd</th>
+                        <th className="p-3 w-24">Qtd</th>
                         <th className="p-3">Preço Unitário Original</th>
                         <th className="p-3">Subtotal</th>
+                        <th className="p-3 text-right w-14">Ação</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border">
-                      {kitForm.items.map((it, idx) => (
-                        <tr key={idx}>
-                          <td className="p-3 font-medium text-foreground">
-                            {it.title} <span className="text-muted-foreground font-mono">({it.skuCode})</span>
+                      {kitForm.items.length === 0 ? (
+                        <tr>
+                          <td colSpan={5} className="p-6 text-center text-muted-foreground">
+                            Nenhum item selecionado. Use a busca acima para adicionar livros ao kit.
                           </td>
-                          <td className="p-3">{it.quantity} un</td>
-                          <td className="p-3">{formatCurrencyBRL(it.unitPrice)}</td>
-                          <td className="p-3 font-semibold">{formatCurrencyBRL(it.unitPrice * it.quantity)}</td>
                         </tr>
-                      ))}
+                      ) : (
+                        kitForm.items.map((it) => (
+                          <tr key={it.skuId}>
+                            <td className="p-3 font-medium text-foreground">
+                              <div className="flex items-center gap-2.5">
+                                {it.coverUrl ? (
+                                  // eslint-disable-next-line @next/next/no-img-element
+                                  <img
+                                    src={it.coverUrl}
+                                    alt={it.title}
+                                    className="w-8 h-10 object-cover rounded border border-border shrink-0 bg-muted"
+                                  />
+                                ) : (
+                                  <div className="w-8 h-10 rounded border border-dashed border-border bg-muted/40 flex items-center justify-center text-muted-foreground shrink-0">
+                                    <BookOpen className="w-3.5 h-3.5 opacity-60" />
+                                  </div>
+                                )}
+                                <div className="min-w-0">
+                                  <span>{it.title}</span>{' '}
+                                  <span className="text-muted-foreground font-mono">({it.skuCode})</span>
+                                </div>
+                              </div>
+                            </td>
+                            <td className="p-3">
+                              <Input
+                                type="number"
+                                min={1}
+                                value={it.quantity}
+                                onChange={(e) =>
+                                  handleUpdateKitItemQty(it.skuId, parseInt(e.target.value, 10) || 1)
+                                }
+                                className="h-8 w-20 text-xs"
+                              />
+                            </td>
+                            <td className="p-3">{formatCurrencyBRL(it.unitPrice)}</td>
+                            <td className="p-3 font-semibold">
+                              {formatCurrencyBRL(it.unitPrice * it.quantity)}
+                            </td>
+                            <td className="p-3 text-right">
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveKitItem(it.skuId)}
+                                className="text-destructive hover:bg-destructive/10 p-1.5 rounded"
+                                title="Remover item do kit"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </td>
+                          </tr>
+                        ))
+                      )}
                     </tbody>
+                    {kitForm.items.length > 0 && (
+                      <tfoot className="bg-muted/40 border-t border-border">
+                        <tr>
+                          <td colSpan={3} className="p-2.5 text-right text-muted-foreground">
+                            Soma dos preços originais:
+                          </td>
+                          <td colSpan={2} className="p-2.5 font-semibold text-foreground">
+                            {formatCurrencyBRL(
+                              kitForm.items.reduce((acc, it) => acc + it.unitPrice * it.quantity, 0)
+                            )}{' '}
+                            <span className="text-muted-foreground font-normal">
+                              (Venda do Kit: {formatCurrencyBRL(kitForm.price)})
+                            </span>
+                          </td>
+                        </tr>
+                      </tfoot>
+                    )}
                   </table>
                 </div>
               </div>
 
+              {/* Imagens do Kit herdadas dos itens constituintes */}
+              {kitForm.items.length > 0 && (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <h4 className="text-xs font-bold text-foreground uppercase flex items-center gap-1.5">
+                      <ImageIcon className="w-3.5 h-3.5 text-purple-600" />
+                      Imagens do Kit (herdadas dos itens)
+                    </h4>
+                    <span className="text-[11px] text-muted-foreground">
+                      {kitInheritedImages.length} imagem(ns) vinculada(s)
+                    </span>
+                  </div>
+                  {kitInheritedImages.length > 0 ? (
+                    <div className="flex flex-wrap gap-2.5 p-3 rounded-lg border border-border bg-muted/10">
+                      {kitInheritedImages.map((img, idx) => (
+                        <div key={img.imageUrl} className="relative w-14 h-20 rounded border border-border overflow-hidden bg-muted shrink-0">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={img.imageUrl}
+                            alt={`Imagem ${idx + 1} do kit`}
+                            className="w-full h-full object-cover"
+                          />
+                          {idx === 0 && (
+                            <span className="absolute bottom-0 inset-x-0 bg-purple-600/90 text-white text-[9px] font-semibold text-center py-0.5">
+                              Capa
+                            </span>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-xs text-muted-foreground italic">
+                      Nenhum dos itens selecionados possui imagem cadastrada ainda.
+                    </p>
+                  )}
+                </div>
+              )}
+
               {/* Card de Decomposição Fiscal com Rateio de Centavos */}
-              {fiscalDecomp && (
+              {fiscalDecomp && fiscalDecomp.items.length > 0 && (
                 <Card className="border-border">
                   <CardHeader className="p-4 pb-2">
                     <div className="flex items-center justify-between">
@@ -1402,7 +1971,7 @@ export default function CatalogPage() {
                       </Badge>
                     </div>
                     <CardDescription className="text-xs">
-                      Rateio proporcional do valor faturado ({formatCurrencyBRL(invoicedTotalSim)}) com ajuste de centavos
+                      Rateio proporcional do valor faturado ({formatCurrencyBRL(kitForm.price)}) com ajuste de centavos
                     </CardDescription>
                   </CardHeader>
                   <CardContent className="p-4 pt-1">
@@ -1418,8 +1987,8 @@ export default function CatalogPage() {
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-border">
-                          {fiscalDecomp.items.map((it, idx) => (
-                            <tr key={idx}>
+                          {fiscalDecomp.items.map((it) => (
+                            <tr key={it.skuId}>
                               <td className="p-2.5 font-medium">{it.title}</td>
                               <td className="p-2.5 font-mono">{it.ncm}</td>
                               <td className="p-2.5">{(it.unitProportion * 100).toFixed(1)}%</td>
@@ -1441,14 +2010,25 @@ export default function CatalogPage() {
               )}
 
               <div className="flex justify-end gap-3 pt-4 border-t border-border">
-                <Button variant="outline" onClick={() => setIsKitModalOpen(false)}>
-                  Fechar
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={isSavingKit}
+                  onClick={() => setIsKitModalOpen(false)}
+                >
+                  Cancelar
                 </Button>
                 <Button
-                  onClick={() => {
-                    alert('Kit Virtual homologado e salvo com sucesso no catálogo!');
-                    setIsKitModalOpen(false);
-                  }}
+                  type="button"
+                  isLoading={isSavingKit}
+                  disabled={
+                    isSavingKit ||
+                    !kitForm.title.trim() ||
+                    !kitForm.skuCode.trim() ||
+                    kitForm.price <= 0 ||
+                    kitForm.items.length === 0
+                  }
+                  onClick={handleSaveKit}
                 >
                   Salvar Kit Virtual
                 </Button>

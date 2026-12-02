@@ -25,7 +25,21 @@ export interface Publisher {
   createdAt?: string;
 }
 
+export type ProductType = 'BOOK' | 'RETAIL' | 'BUNDLE';
+
+export type BundleType = 'DYNAMIC_VIRTUAL' | 'PHYSICAL_PRE_ASSEMBLED';
+
 export type BindingType = 'BROCHURA' | 'CAPA_DURA' | 'ESPIRAL' | 'DIGITAL_EBOOK' | 'EBOOK' | 'OUTRO';
+
+export interface BundleItemResponse {
+  itemSkuId: string;
+  itemSkuCode: string;
+  itemTitle: string;
+  itemPrice: number;
+  quantity: number;
+  bundleType: BundleType;
+  discountPercentage?: number;
+}
 
 export interface SkuDimensions {
   heightMm?: number;
@@ -77,6 +91,8 @@ export interface Sku {
   price: number;
   promotionalPrice?: number;
   costPrice: number;
+  ncm?: string;
+  cfop?: string;
   weightGrams: number;
   dimensions?: SkuDimensions;
   stockQuantity?: number;
@@ -88,6 +104,7 @@ export interface Sku {
   ebookUrl?: string;
   isKit?: boolean;
   isBundle?: boolean;
+  bundleItems?: BundleItemResponse[];
   isEbook?: boolean;
   active: boolean;
   createdAt?: string;
@@ -108,6 +125,7 @@ export interface Product {
   publisherId?: string;
   publisherName?: string;
   publisher?: Publisher;
+  productType?: ProductType;
   skus: Sku[];
   coverUrl?: string;
   images?: ProductImage[];
@@ -122,6 +140,11 @@ export interface KitConstituentItem {
   title: string;
   quantity: number;
   unitPrice: number;
+  costPrice?: number;
+  weightGrams?: number;
+  ncm?: string;
+  coverUrl?: string;
+  images?: Array<{ imageUrl: string; s3Key?: string }>;
 }
 
 export interface KitVirtualStock {

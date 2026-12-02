@@ -11,6 +11,7 @@ import { useAuthStore } from '@/lib/stores/authStore';
 import { useBrowsingHistoryStore } from '@/lib/stores/browsingHistoryStore';
 import { BookCarouselShelf } from '@/components/store/BookCarouselShelf';
 import { formatCurrencyBRL } from '@/lib/utils/formatters';
+import { resolveSkuAvailableStock } from '@/lib/utils/catalogHelpers';
 import type { Category, Product } from '@/types/catalog';
 import type { StoreBanner } from '@/types/settings';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
@@ -151,6 +152,9 @@ function StoreCatalogContent() {
       sku.promotionalPrice < sku.price;
     const unitPrice = hasPromo ? sku.promotionalPrice! : sku.price;
 
+    const isEbook = Boolean(sku.isEbook || sku.ebookMetadata);
+    const resolvedStock = resolveSkuAvailableStock(sku, undefined, products);
+
     await addItem(
       {
         skuId: sku.id,
@@ -162,8 +166,8 @@ function StoreCatalogContent() {
         bindingType: sku.bindingType,
         unitPrice,
         catalogPrice: hasPromo ? sku.price : undefined,
-        maxStock: sku.availableStock ?? 99,
-        isEbook: Boolean(sku.isEbook || sku.ebookMetadata),
+        maxStock: isEbook ? 99 : Math.max(1, resolvedStock || 0),
+        isEbook,
       },
       user?.id
     );
@@ -442,7 +446,7 @@ function StoreCatalogContent() {
               const previewAttachment = primarySku?.attachments?.find(
                 (att) => att.kind === 'PREVIEW_PDF' && att.url
               );
-              const stock = primarySku?.availableStock ?? 0;
+              const stock = primarySku ? resolveSkuAvailableStock(primarySku, undefined, products) : 0;
 
               return (
                 <Card key={book.id} className="overflow-hidden hover:shadow-md transition-shadow flex flex-col">

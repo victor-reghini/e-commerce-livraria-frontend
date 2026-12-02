@@ -7,6 +7,7 @@ import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
 import { useAuthStore } from '@/lib/stores/authStore';
 import { useTenantStore } from '@/lib/stores/tenantStore';
 import { authApi } from '@/lib/api/auth';
+import { getStoredAccessToken } from '@/lib/api/tokens';
 import type { Branch } from '@/types/auth';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -66,6 +67,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
   useEffect(() => {
     const loadBranches = () => {
+      if (!getStoredAccessToken()) return;
       authApi
         .getCompanies()
         .then((data) => {

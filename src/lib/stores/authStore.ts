@@ -137,7 +137,7 @@ export const useAuthStore = create<AuthState>()(
             err && typeof err === 'object' && 'response' in err
               ? (err as { response?: { status?: number } }).response?.status
               : undefined;
-          if (status === 401) {
+          if (status === 401 || status === 403) {
             clearStoredAuth();
             set({
               user: null,

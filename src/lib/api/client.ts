@@ -6,6 +6,7 @@ import {
   getStoredTenantId,
   setStoredTokens,
   clearStoredAuth,
+  isJwtExpired,
 } from './tokens';
 import type { RefreshTokenResponse } from '@/types/auth';
 
@@ -60,7 +61,7 @@ apiClient.interceptors.request.use(
       requestUrl.includes('/api/v1/auth/refresh') ||
       requestUrl.includes('/api/v1/auth/tenant-info');
     const token = getStoredAccessToken();
-    if (token && !isPublicAuthEndpoint && !config.headers['Authorization']) {
+    if (token && !isPublicAuthEndpoint) {
       config.headers['Authorization'] = `Bearer ${token}`;
     }
 
@@ -75,8 +76,19 @@ apiClient.interceptors.response.use(
   async (error: AxiosError) => {
     const originalRequest = error.config as InternalAxiosRequestConfig & { _retry?: boolean };
 
-    // Se o erro não for 401 ou se a requisição não tiver config
-    if (!error.response || error.response.status !== 401 || !originalRequest) {
+    // Se não houver response, não houver request original, ou não for erro de autenticação
+    if (!error.response || !originalRequest) {
+      return Promise.reject(error);
+    }
+
+    const status = error.response.status;
+    const responseData = error.response.data as { message?: string } | undefined;
+    const currentToken = getStoredAccessToken();
+    const isUnauthenticated403 =
+      status === 403 &&
+      (!currentToken || isJwtExpired(currentToken) || !responseData?.message);
+
+    if (status !== 401 && !isUnauthenticated403) {
       return Promise.reject(error);
     }
 
@@ -132,7 +144,6 @@ apiClient.interceptors.response.use(
       const { accessToken: newAccessToken, refreshToken: newRefreshToken } = response.data;
       setStoredTokens(newAccessToken, newRefreshToken);
 
-      apiClient.defaults.headers.common['Authorization'] = `Bearer ${newAccessToken}`;
       originalRequest.headers['Authorization'] = `Bearer ${newAccessToken}`;
 
       processQueue(null, newAccessToken);
