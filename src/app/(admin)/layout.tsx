@@ -39,7 +39,7 @@ const navItems = [
   { name: 'Orçamentos B2B', href: '/admin/budgets', icon: FileSpreadsheet },
   { name: 'Fiscal & NF-e', href: '/admin/fiscal', icon: Receipt },
   { name: 'Usuários & Equipe', href: '/admin/users', icon: Users },
-  { name: 'Trilha de Auditoria', href: '/admin/audit', icon: ShieldCheck },
+  { name: 'Auditoria & Telemetria', href: '/admin/audit', icon: ShieldCheck },
   { name: 'Meu Perfil', href: '/admin/profile', icon: UserCircle },
 ];
 

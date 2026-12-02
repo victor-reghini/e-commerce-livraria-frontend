@@ -1,9 +1,12 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useAuthStore } from '@/lib/stores/authStore';
 import { useTenantStore } from '@/lib/stores/tenantStore';
+import { auditApi } from '@/lib/api/audit';
+import { fiscalApi } from '@/lib/api/fiscal';
+import type { ApiHealthInfo, ObservabilitySummary, SefazStatus } from '@/types/fiscal';
 import {
   Card,
   CardHeader,
@@ -28,12 +31,60 @@ import {
 export default function AdminDashboardPage() {
   const { user } = useAuthStore();
   const { tenantInfo } = useTenantStore();
+  const [apiHealth, setApiHealth] = useState<ApiHealthInfo | null>(null);
+  const [sefazStatus, setSefazStatus] = useState<SefazStatus | null>(null);
+  const [summary, setSummary] = useState<ObservabilitySummary | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    Promise.all([
+      auditApi.getApiHealth().catch(() => null),
+      fiscalApi.consultSefazStatus('SP').catch(() => null),
+      auditApi.getObservabilitySummary().catch(() => null),
+    ]).then(([healthRes, sefazRes, sumRes]) => {
+      if (!active) return;
+      setApiHealth(healthRes);
+      setSefazStatus(sefazRes);
+      setSummary(sumRes);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const quickStats = [
-    { title: 'Status do Backend', value: 'Online (Spring Boot 3.3.5)', icon: ShieldCheck, color: 'text-emerald-500' },
-    { title: 'Filial Conectada', value: 'Matriz Principal', icon: BookOpen, color: 'text-primary' },
-    { title: 'Perfil Ativo', value: user?.role || 'ADMIN', icon: Users, color: 'text-purple-500' },
-    { title: 'Modo Fiscal', value: 'Homologação SEFAZ', icon: Receipt, color: 'text-amber-500' },
+    {
+      title: 'Status do Backend',
+      value: apiHealth
+        ? `${apiHealth.status}${apiHealth.virtualThreadsActive ? ' — Virtual Threads' : ''}`
+        : 'Online (Spring Boot 3.3.5)',
+      icon: ShieldCheck,
+      color: apiHealth?.status === 'UP' ? 'text-emerald-500' : 'text-amber-500',
+    },
+    {
+      title: 'Telemetria ao Vivo',
+      value: summary
+        ? `${summary.orders_created} pedidos • ${summary.pos_sales_completed} vendas PDV`
+        : 'Matriz Principal',
+      icon: BookOpen,
+      color: 'text-primary',
+    },
+    {
+      title: 'Perfil Ativo',
+      value: user?.role || 'ADMIN',
+      icon: Users,
+      color: 'text-purple-500',
+    },
+    {
+      title: 'Status SEFAZ',
+      value: sefazStatus
+        ? `${sefazStatus.operational ? `Operacional (${sefazStatus.statusCode})` : 'Contingência'} • ${
+            sefazStatus.environment === 'production' ? 'Produção' : 'Homologação'
+          }`
+        : 'Homologação SEFAZ',
+      icon: Receipt,
+      color: sefazStatus?.operational === false ? 'text-rose-500' : 'text-amber-500',
+    },
   ];
 
   const modules = [
@@ -70,6 +121,13 @@ export default function AdminDashboardPage() {
       description: 'Emissão de Danfe, monitor SEFAZ, contingência offline e exportação XML.',
       href: '/admin/fiscal',
       icon: Receipt,
+      sprint: 'Sprint 6',
+    },
+    {
+      title: 'Auditoria & Observabilidade',
+      description: 'Trilha LGPD/PCI-DSS imutável, Prometheus JVM/HikariCP e saúde Virtual Threads.',
+      href: '/admin/audit',
+      icon: ShieldCheck,
       sprint: 'Sprint 6',
     },
     {

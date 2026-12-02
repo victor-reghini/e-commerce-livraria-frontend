@@ -150,16 +150,16 @@ src/
 
 ---
 
-### [ ] Sprint 6: Módulo Fiscal, Auditoria e Observabilidade
-- [ ] **Painel de Homologação e Gestão Fiscal (SEFAZ)**:
+### [x] Sprint 6: Módulo Fiscal, Auditoria e Observabilidade
+- [x] **Painel de Homologação e Gestão Fiscal (SEFAZ)**:
   - Monitor de status SEFAZ em tempo real (`GET /api/v1/fiscal/status-sefaz`).
   - Emissão manual ou em lote de NF-e Modelo 55 (`POST /api/v1/fiscal/invoices/nfe/order/{orderId}`).
   - Cancelamento com justificativa mínima legal de 15 caracteres (`POST /api/v1/fiscal/invoices/{id}/cancel`).
   - Impressão direta do espelho DANFE responsivo (`GET /api/v1/fiscal/invoices/{id}/danfe`) e download do XML autorizado.
   - Indicador e chaveamento para modo **Contingência Offline**.
-- [ ] **Trilha de Auditoria Imutável (LGPD / PCI-DSS)**:
+- [x] **Trilha de Auditoria Imutável (LGPD / PCI-DSS)**:
   - Grid de auditoria (`GET /api/v1/audit/logs`) com filtros e mascaramento de CPF (`***.456.789-**`) e Cartão (`4111********1111`).
-- [ ] **Painel de Observabilidade & Telemetria**:
+- [x] **Painel de Observabilidade & Telemetria**:
   - Dashboard consumindo `GET /api/v1/observability/summary` e métricas do Prometheus (volume de vendas, taxa de conversão e saúde das Loom Virtual Threads).
 
 ---

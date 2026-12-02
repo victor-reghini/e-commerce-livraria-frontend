@@ -7,14 +7,24 @@ e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ---
 
-## [Não Lançado] - Sprints Planejadas
+## [1.5.0-sprint6] - 2026-12-02
 
-### [Sprint 6] - Módulo Fiscal, Auditoria e Observabilidade
-- **Adicionado**: Monitor de status em tempo real da SEFAZ com chaveamento de Contingência Offline.
-- **Adicionado**: Emissão manual e em lote de NF-e Modelo 55, espelho DANFE e download do XML autorizado.
-- **Adicionado**: Cancelamento homologado perante a SEFAZ com justificativa legal mínima de 15 caracteres.
-- **Adicionado**: Trilha de auditoria imutável com mascaramento de dados sensíveis (LGPD e PCI-DSS).
-- **Adicionado**: Dashboard de observabilidade e métricas de saúde das Virtual Threads do Java 21 Loom.
+### Adicionado
+- **Módulo Fiscal & Homologação SEFAZ (`/admin/fiscal`, `src/lib/api/fiscal.ts`, `src/types/fiscal.ts`)**:
+  - Monitor em tempo real da SEFAZ por UF (`GET /api/v1/fiscal/status-sefaz`) com indicador de latência, ambiente e chaveamento para modo **Contingência Offline**.
+  - Listagem e consulta direta por Chave de Acesso (44 dígitos) de NF-e Modelo 55 e NFC-e Modelo 65, exibição de imunidade tributária para livros, espelho DANFE imprimível em modal e download do XML autorizado.
+  - Cancelamento homologado perante a SEFAZ com validação legal mínima de 15 caracteres (`POST /api/v1/fiscal/invoices/{id}/cancel`).
+  - Aba de **Emissão Manual & em Lote** para faturamento fiscal de pedidos pendentes em série configurável e emissão direta por UUID de pedido/venda PDV.
+- **Trilha de Auditoria Imutável & Observabilidade (`/admin/audit`, `src/lib/api/audit.ts`)**:
+  - Grid paginado de conformidade LGPD / PCI-DSS (`GET /api/v1/audit/logs`) com filtros dinâmicos de ação, recurso e intervalo de datas, além de inspeção de payload com mascaramento de CPF, cartão e segredos.
+  - Painel de telemetria em tempo real (com auto-refresh opcional de 15s) consumindo `/api/v1/observability/summary`, `/api/v1/health`, `/actuator/health` e parsing de `/actuator/prometheus` (Heap JVM, Threads Loom, HikariCP, CPU e latência HTTP).
+- **Melhorias na Vitrine & PDP (`/store`, `/store/products/[slug]`)**:
+  - Sanitização de URLs brutas na ficha catalográfica (`src/lib/utils/catalogHelpers.ts`), mantendo links apenas em botões clicáveis.
+  - Carrosséis estilo Amazon de **Livros relacionados a este item** e **Seu histórico de navegação** persistido em Zustand (`src/components/store/BookCarouselShelf.tsx`, `src/lib/stores/browsingHistoryStore.ts`).
+
+### Alterado
+- **Dashboard Admin & Sidebar (`src/app/(admin)/admin/page.tsx`, `src/app/(admin)/layout.tsx`)**:
+  - Cartões superiores conectados ao status ao vivo do backend, SEFAZ e telemetria, além de card e item de navegação atualizados para **Auditoria & Telemetria**.
 
 ---
 
