@@ -98,12 +98,16 @@ function PdvWorkspaceContent() {
       const localPrices = compId ? await getEventPriceMap(compId) : {};
       const merged = allCat.map((item) => {
         const localOverride = localPrices[item.id];
-        if (localOverride !== undefined && localOverride !== item.price) {
+        const baseCatalogPrice = item.catalogPrice ?? item.price;
+        if (localOverride !== undefined) {
           return {
             ...item,
-            catalogPrice: item.catalogPrice ?? item.price,
+            catalogPrice: baseCatalogPrice,
+            eventPrice: localOverride,
             price: localOverride,
-            isEventPrice: true,
+            isEventPrice: localOverride !== baseCatalogPrice,
+            promoSource:
+              localOverride !== baseCatalogPrice ? ('EVENT' as const) : undefined,
           };
         }
         return item;
@@ -164,8 +168,37 @@ function PdvWorkspaceContent() {
         const nowIso = res.synchronizedAt || new Date().toISOString();
 
         const rows: LocalCatalogItem[] = (res.items || []).map((item) => {
-          const override = localEventPrices[item.skuId];
-          const finalPrice = override !== undefined ? override : item.price;
+          const catalogPrice = item.catalogPrice ?? item.price;
+          const sitePromo =
+            item.promotionalPrice !== undefined &&
+            item.promotionalPrice !== null &&
+            item.promotionalPrice > 0 &&
+            item.promotionalPrice < catalogPrice
+              ? item.promotionalPrice
+              : undefined;
+          const localOverride = localEventPrices[item.skuId];
+          const backendEventPrice =
+            item.eventPrice !== undefined && item.eventPrice !== null
+              ? item.eventPrice
+              : undefined;
+          const effectiveEventPrice =
+            localOverride !== undefined ? localOverride : backendEventPrice;
+
+          let finalPrice = catalogPrice;
+          let isEventPrice = false;
+          let promoSource: 'EVENT' | 'SITE' | undefined;
+
+          if (effectiveEventPrice !== undefined) {
+            finalPrice = effectiveEventPrice;
+            isEventPrice = effectiveEventPrice !== catalogPrice;
+            if (effectiveEventPrice !== catalogPrice) {
+              promoSource = 'EVENT';
+            }
+          } else if (sitePromo !== undefined) {
+            finalPrice = sitePromo;
+            promoSource = 'SITE';
+          }
+
           return {
             id: item.skuId,
             companyId: compId,
@@ -175,9 +208,13 @@ function PdvWorkspaceContent() {
             ean: item.barcode || undefined,
             isbn: item.isbn || undefined,
             price: finalPrice,
-            catalogPrice: item.price,
-            isEventPrice: override !== undefined && override !== item.price,
+            catalogPrice,
+            promotionalPrice: sitePromo,
+            eventPrice: effectiveEventPrice,
+            isEventPrice,
+            promoSource,
             stock: item.availableStock,
+            coverUrl: item.coverUrl || undefined,
             updatedAt: nowIso,
           };
         });
@@ -300,7 +337,7 @@ function PdvWorkspaceContent() {
   return (
     <div className="flex-1 flex flex-col p-4 sm:p-6 max-w-7xl mx-auto w-full gap-5">
       {/* Top Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-800 pb-4">
+      <div className="sticky top-0 z-30 bg-slate-900/95 backdrop-blur -mx-4 sm:-mx-6 px-4 sm:px-6 pt-3 pb-4 -mt-4 sm:-mt-6 border-b border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0">
             <Smartphone className="w-5 h-5" />

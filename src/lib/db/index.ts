@@ -11,7 +11,10 @@ export interface LocalCatalogItem {
   isbn?: string;
   price: number;
   catalogPrice?: number;
+  promotionalPrice?: number;
+  eventPrice?: number;
   isEventPrice?: boolean;
+  promoSource?: 'EVENT' | 'SITE';
   stock: number;
   coverUrl?: string;
   updatedAt: string;

@@ -24,6 +24,7 @@ import {
   CheckCircle2,
   X,
   AlertCircle,
+  BookOpen,
 } from 'lucide-react';
 
 interface PdvTerminalTabProps {
@@ -45,8 +46,11 @@ interface CartLine {
   quantity: number;
   unitPrice: number;
   maxStock: number;
+  coverUrl?: string;
   isEventPrice?: boolean;
   catalogPrice?: number;
+  promotionalPrice?: number;
+  promoSource?: 'EVENT' | 'SITE';
 }
 
 const PAYMENT_OPTIONS: Array<{ value: PaymentMethod; label: string }> = [
@@ -150,8 +154,11 @@ export function PdvTerminalTab({
           quantity: 1,
           unitPrice: item.price,
           maxStock: item.stock,
+          coverUrl: item.coverUrl,
           isEventPrice: item.isEventPrice,
           catalogPrice: item.catalogPrice,
+          promotionalPrice: item.promotionalPrice,
+          promoSource: item.promoSource,
         },
       ];
     });
@@ -444,45 +451,97 @@ export function PdvTerminalTab({
               Nenhum produto com saldo em estoque encontrado para esta busca.
             </div>
           ) : (
-            filteredCatalog.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => addToCart(item)}
-                className="text-left p-3.5 rounded-xl bg-slate-800/70 hover:bg-slate-800 border border-slate-700 hover:border-emerald-500/50 transition flex flex-col justify-between gap-2"
-              >
-                <div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-[11px] text-blue-400 font-semibold">
-                      {item.sku}
-                    </span>
-                    <Badge
-                      variant="outline"
-                      className={`text-[10px] ${
-                        item.stock > 0
-                          ? 'border-slate-600 text-slate-300'
-                          : 'border-red-500/40 text-red-400'
-                      }`}
-                    >
-                      Est: {item.stock}
-                    </Badge>
-                  </div>
-                  <p className="text-xs font-medium text-white line-clamp-2 mt-1">
-                    {item.title}
-                  </p>
-                </div>
-                <div className="flex items-center justify-between pt-1 border-t border-slate-700/60">
-                  <span className="text-sm font-bold text-emerald-400">
-                    {formatCurrencyBRL(item.price)}
-                  </span>
-                  {item.isEventPrice && item.catalogPrice !== undefined && (
-                    <span className="text-[10px] text-slate-400 line-through">
-                      {formatCurrencyBRL(item.catalogPrice)}
-                    </span>
+            filteredCatalog.map((item) => {
+              const basePrice = item.catalogPrice ?? item.price;
+              const hasPromo = basePrice > 0 ? item.price !== basePrice : item.price > 0 && item.catalogPrice !== undefined;
+              const discountPct =
+                hasPromo && basePrice > 0 && item.price < basePrice
+                  ? Math.round(((basePrice - item.price) / basePrice) * 100)
+                  : 0;
+              const promoSource =
+                item.promoSource || (item.isEventPrice ? 'EVENT' : undefined);
+
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => addToCart(item)}
+                  className="text-left p-3 rounded-xl bg-slate-800/70 hover:bg-slate-800 border border-slate-700 hover:border-emerald-500/50 transition flex gap-3 items-stretch"
+                >
+                  {item.coverUrl ? (
+                    <div className="w-14 h-20 rounded-lg border border-slate-700 bg-slate-900 overflow-hidden shrink-0">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={item.coverUrl}
+                        alt={item.title}
+                        className="w-full h-full object-cover"
+                        loading="lazy"
+                      />
+                    </div>
+                  ) : (
+                    <div className="w-14 h-20 rounded-lg border border-dashed border-slate-700 bg-slate-900/70 flex items-center justify-center text-slate-500 shrink-0">
+                      <BookOpen className="w-5 h-5 opacity-50" />
+                    </div>
                   )}
-                </div>
-              </button>
-            ))
+
+                  <div className="flex-1 min-w-0 flex flex-col justify-between gap-2">
+                    <div>
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span className="font-mono text-[11px] text-blue-400 font-semibold truncate">
+                          {item.sku}
+                        </span>
+                        <Badge
+                          variant="outline"
+                          className={`text-[10px] shrink-0 ${
+                            item.stock > 0
+                              ? 'border-slate-600 text-slate-300'
+                              : 'border-red-500/40 text-red-400'
+                          }`}
+                        >
+                          Est: {item.stock}
+                        </Badge>
+                      </div>
+                      <p className="text-xs font-medium text-white line-clamp-2 mt-1">
+                        {item.title}
+                      </p>
+                    </div>
+
+                    <div className="pt-1.5 border-t border-slate-700/60 space-y-1">
+                      {hasPromo ? (
+                        <>
+                          <div className="flex items-center justify-between gap-1 flex-wrap">
+                            <span className="text-[11px] text-slate-400 line-through">
+                              Capa: {formatCurrencyBRL(basePrice)}
+                            </span>
+                            <Badge
+                              variant="outline"
+                              className={`text-[9px] py-0 px-1.5 ${
+                                promoSource === 'EVENT'
+                                  ? 'border-blue-500/40 bg-blue-500/15 text-blue-300'
+                                  : 'border-amber-500/40 bg-amber-500/15 text-amber-300'
+                              }`}
+                            >
+                              {promoSource === 'EVENT' ? 'Promo Evento' : 'Promo Site'}
+                              {discountPct > 0 ? ` -${discountPct}%` : ''}
+                            </Badge>
+                          </div>
+                          <div className="text-sm font-bold text-emerald-400">
+                            {formatCurrencyBRL(item.price)}
+                          </div>
+                        </>
+                      ) : (
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[10px] text-slate-400">Capa</span>
+                          <span className="text-sm font-bold text-emerald-400">
+                            {formatCurrencyBRL(item.price)}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </button>
+              );
+            })
           )}
         </div>
       </div>
@@ -514,20 +573,60 @@ export function PdvTerminalTab({
           </div>
         ) : (
           <div className="space-y-2.5 max-h-[360px] overflow-y-auto pr-1">
-            {cart.map((line) => (
+            {cart.map((line) => {
+              const hasLinePromo =
+                line.catalogPrice !== undefined && line.unitPrice !== line.catalogPrice;
+              const linePromoSource =
+                line.promoSource || (line.isEventPrice ? 'EVENT' : undefined);
+              return (
               <div
                 key={line.skuId}
                 className="p-3 rounded-xl bg-slate-900/80 border border-slate-700 space-y-2"
               >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <span className="font-mono text-[11px] text-blue-400">{line.skuCode}</span>
-                    <p className="text-xs font-medium text-white truncate">{line.title}</p>
+                <div className="flex items-start justify-between gap-2.5">
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    {line.coverUrl ? (
+                      <div className="w-9 h-12 rounded border border-slate-700 bg-slate-950 overflow-hidden shrink-0">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={line.coverUrl}
+                          alt={line.title}
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+                    ) : (
+                      <div className="w-9 h-12 rounded border border-dashed border-slate-700 bg-slate-950/60 flex items-center justify-center text-slate-500 shrink-0">
+                        <BookOpen className="w-3.5 h-3.5 opacity-50" />
+                      </div>
+                    )}
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="font-mono text-[11px] text-blue-400">{line.skuCode}</span>
+                        {hasLinePromo && (
+                          <Badge
+                            variant="outline"
+                            className={`text-[9px] py-0 px-1 ${
+                              linePromoSource === 'EVENT'
+                                ? 'border-blue-500/40 text-blue-300'
+                                : 'border-amber-500/40 text-amber-300'
+                            }`}
+                          >
+                            {linePromoSource === 'EVENT' ? 'Promo Evento' : 'Promo Site'}
+                          </Badge>
+                        )}
+                      </div>
+                      <p className="text-xs font-medium text-white truncate">{line.title}</p>
+                      {hasLinePromo && line.catalogPrice !== undefined && (
+                        <span className="text-[10px] text-slate-400 line-through">
+                          Capa: {formatCurrencyBRL(line.catalogPrice)}
+                        </span>
+                      )}
+                    </div>
                   </div>
                   <button
                     type="button"
                     onClick={() => setCart((prev) => prev.filter((c) => c.skuId !== line.skuId))}
-                    className="text-red-400 hover:text-red-300"
+                    className="text-red-400 hover:text-red-300 shrink-0"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
@@ -587,7 +686,8 @@ export function PdvTerminalTab({
                   </span>
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         )}
 

@@ -81,11 +81,11 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
   return (
     <ProtectedRoute requireAdmin>
-      <div className="min-h-screen flex bg-background text-foreground">
+      <div className="h-screen overflow-hidden flex bg-background text-foreground">
         {/* Sidebar Desktop */}
-        <aside className="hidden lg:flex lg:flex-col lg:w-64 border-r border-border bg-card shrink-0">
+        <aside className="hidden lg:flex lg:flex-col lg:w-64 h-full overflow-hidden border-r border-border bg-card shrink-0">
           {/* Logo & Tenant */}
-          <div className="h-16 flex items-center gap-3 px-6 border-b border-border">
+          <div className="h-16 shrink-0 flex items-center gap-3 px-6 border-b border-border">
             <div className="flex items-center justify-center w-9 h-9 rounded-lg bg-primary text-primary-foreground font-bold shadow-sm">
               <BookOpen className="w-5 h-5" />
             </div>
@@ -98,7 +98,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           </div>
 
           {/* Navigation Links */}
-          <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
+          <nav className="flex-1 min-h-0 px-3 py-4 space-y-1 overflow-y-auto overscroll-contain">
             {navItems.map((item) => {
               const Icon = item.icon;
               const isActive =
@@ -124,7 +124,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           </nav>
 
           {/* Atalho Loja e PDV */}
-          <div className="p-3 border-t border-border space-y-1.5">
+          <div className="p-3 border-t border-border space-y-1.5 shrink-0">
             <Link
               href="/pdv"
               target="_blank"
@@ -154,7 +154,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           </div>
 
           {/* User Profile Bar */}
-          <div className="p-4 border-t border-border flex items-center justify-between bg-muted/40">
+          <div className="p-4 border-t border-border flex items-center justify-between bg-muted/40 shrink-0">
             <div className="flex items-center gap-2.5 truncate">
               <div className="w-8 h-8 rounded-full bg-primary/20 text-primary font-bold flex items-center justify-center text-xs shrink-0">
                 {user?.name?.slice(0, 2).toUpperCase() || 'AD'}
@@ -175,9 +175,9 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         </aside>
 
         {/* Main Content Area */}
-        <div className="flex-1 flex flex-col min-w-0">
+        <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
           {/* Top Navbar */}
-          <header className="h-16 border-b border-border bg-card flex items-center justify-between px-4 sm:px-6">
+          <header className="h-16 shrink-0 sticky top-0 z-20 border-b border-border bg-card flex items-center justify-between px-4 sm:px-6">
             <div className="flex items-center gap-3">
               <button
                 type="button"
@@ -223,7 +223,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
           {/* Mobile Menu Dropdown */}
           {mobileMenuOpen && (
-            <div className="lg:hidden border-b border-border bg-card p-3 space-y-1">
+            <div className="lg:hidden shrink-0 max-h-[calc(100vh-4rem)] overflow-y-auto border-b border-border bg-card p-3 space-y-1">
               {navItems.map((item) => {
                 const Icon = item.icon;
                 const isActive = pathname === item.href;
@@ -245,7 +245,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           )}
 
           {/* Page Body */}
-          <main className="flex-1 p-4 sm:p-6 lg:p-8 overflow-y-auto">{children}</main>
+          <main className="flex-1 min-h-0 p-4 sm:p-6 lg:p-8 overflow-y-auto overscroll-contain">{children}</main>
         </div>
       </div>
     </ProtectedRoute>

@@ -114,6 +114,9 @@ export interface OfflineCatalogItem {
   title: string;
   price: number;
   promotionalPrice?: number | null;
+  catalogPrice?: number;
+  eventPrice?: number | null;
+  coverUrl?: string | null;
   physicalStock: number;
   availableStock: number;
 }
