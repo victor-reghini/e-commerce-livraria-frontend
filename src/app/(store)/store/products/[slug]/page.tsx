@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { ecommerceApi } from '@/lib/api/ecommerce';
+import { catalogApi } from '@/lib/api/catalog';
 import { useCartStore } from '@/lib/stores/cartStore';
 import { useAuthStore } from '@/lib/stores/authStore';
 import { useBrowsingHistoryStore } from '@/lib/stores/browsingHistoryStore';
@@ -33,6 +34,8 @@ import {
   CheckCircle2,
   AlertCircle,
   FileText,
+  Boxes,
+  ChevronRight,
 } from 'lucide-react';
 
 export default function ProductDetailPage() {
@@ -54,6 +57,18 @@ export default function ProductDetailPage() {
   const [product, setProduct] = useState<Product | null>(null);
   const [selectedSku, setSelectedSku] = useState<Sku | null>(null);
   const [selectedImageUrl, setSelectedImageUrl] = useState<string | null>(null);
+  const [kitComponentProducts, setKitComponentProducts] = useState<
+    Record<
+      string,
+      {
+        title: string;
+        slug: string;
+        coverUrl?: string;
+        price?: number;
+        promotionalPrice?: number;
+      }
+    >
+  >({});
   const [relatedBooks, setRelatedBooks] = useState<CarouselBookItem[]>([]);
   const [loadingRelated, setLoadingRelated] = useState(false);
   const [zipInput, setZipInput] = useState(shippingZip || '');
@@ -159,7 +174,7 @@ export default function ProductDetailPage() {
           .slice(0, 12)
           .map(({ candidate }) => mapProductToCarouselItem(candidate));
 
-        if (active) setRelatedBooks(scored);
+        setRelatedBooks(scored);
       } finally {
         if (active) setLoadingRelated(false);
       }
@@ -170,6 +185,88 @@ export default function ProductDetailPage() {
       active = false;
     };
   }, [product, recordView]);
+
+  useEffect(() => {
+    const allBundleItems = (product?.skus || []).flatMap((s) => s.bundleItems || []);
+    if (allBundleItems.length === 0) {
+      setKitComponentProducts({});
+      return;
+    }
+
+    const uniqueBySkuId = new Map(allBundleItems.map((it) => [it.itemSkuId, it]));
+    const initialMap: Record<
+      string,
+      {
+        title: string;
+        slug: string;
+        coverUrl?: string;
+        price?: number;
+        promotionalPrice?: number;
+      }
+    > = {};
+    const toFetch: typeof allBundleItems = [];
+
+    for (const item of uniqueBySkuId.values()) {
+      const hasRealTitle = Boolean(item.itemTitle && !item.itemTitle.startsWith('Componente '));
+      if (item.itemProductSlug && item.itemCoverUrl && hasRealTitle) {
+        initialMap[item.itemSkuId] = {
+          title: item.itemTitle,
+          slug: item.itemProductSlug,
+          coverUrl: item.itemCoverUrl,
+          price: item.itemPrice,
+          promotionalPrice: item.itemPromotionalPrice,
+        };
+      } else {
+        toFetch.push(item);
+      }
+    }
+
+    setKitComponentProducts(initialMap);
+    if (toFetch.length === 0) return;
+
+    let active = true;
+    Promise.all(
+      toFetch.map(async (item) => {
+        try {
+          const sku = await catalogApi.getSkuById(item.itemSkuId);
+          const prod = await catalogApi.getProductById(sku.productId);
+          const coverUrl =
+            item.itemCoverUrl ||
+            sku.coverUrl ||
+            prod.coverUrl ||
+            prod.images?.find((img) => img.primary)?.imageUrl ||
+            prod.images?.[0]?.imageUrl;
+          return [
+            item.itemSkuId,
+            {
+              title: prod.title,
+              slug: prod.slug,
+              coverUrl,
+              price: sku.price,
+              promotionalPrice: sku.promotionalPrice,
+            },
+          ] as const;
+        } catch {
+          return null;
+        }
+      })
+    ).then((entries) => {
+      if (!active) return;
+      setKitComponentProducts((prev) => {
+        const next = { ...prev };
+        for (const entry of entries) {
+          if (entry) {
+            next[entry[0]] = entry[1];
+          }
+        }
+        return next;
+      });
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [product]);
 
   const recentBooks = useMemo(
     () => (product ? historyItems.filter((h) => h.id !== product.id) : historyItems),
@@ -237,6 +334,11 @@ export default function ProductDetailPage() {
     return Array.from(map.values());
   })();
   const cleanCatalogingSheet = sanitizeCatalogingSheetText(selectedSku?.catalogingSheetText);
+  const activeBundleItems =
+    selectedSku?.bundleItems && selectedSku.bundleItems.length > 0
+      ? selectedSku.bundleItems
+      : product.skus.find((s) => s.bundleItems && s.bundleItems.length > 0)?.bundleItems || [];
+  const isKitProduct = product.productType === 'BUNDLE' || activeBundleItems.length > 0;
 
   const handleAddToCart = async (goToCheckout = false) => {
     if (!selectedSku) return;
@@ -324,11 +426,19 @@ export default function ProductDetailPage() {
         {/* Right: Metadata, Formats, Price, Shipping & Buy */}
         <div className="lg:col-span-7 space-y-6">
           <div className="space-y-2">
-            {product.subtitle && (
-              <Badge variant="secondary" className="text-xs">
-                {product.subtitle}
-              </Badge>
-            )}
+            <div className="flex flex-wrap items-center gap-2">
+              {isKitProduct && (
+                <Badge className="bg-purple-600 hover:bg-purple-600 text-white text-xs gap-1">
+                  <Boxes className="w-3.5 h-3.5" />
+                  Kit
+                </Badge>
+              )}
+              {product.subtitle && (
+                <Badge variant="secondary" className="text-xs">
+                  {product.subtitle}
+                </Badge>
+              )}
+            </div>
             <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-foreground">
               {product.title}
             </h1>
@@ -384,6 +494,118 @@ export default function ProductDetailPage() {
                 })}
               </div>
             </div>
+          )}
+
+          {/* Kit Items Section */}
+          {activeBundleItems.length > 0 && (
+            <Card className="border-purple-500/25 bg-purple-500/5">
+              <CardContent className="p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="text-sm font-bold text-foreground flex items-center gap-2">
+                    <Boxes className="w-4 h-4 text-purple-600" />
+                    Fazem parte deste kit:
+                  </h2>
+                  <Badge variant="outline" className="text-[11px]">
+                    {activeBundleItems.length} {activeBundleItems.length === 1 ? 'item' : 'itens'}
+                  </Badge>
+                </div>
+                <ul className="divide-y divide-border/70 rounded-lg border border-border bg-card overflow-hidden">
+                  {activeBundleItems.map((item) => {
+                    const matched = kitComponentProducts[item.itemSkuId];
+                    const coverUrl = item.itemCoverUrl || matched?.coverUrl;
+                    const resolvedTitle =
+                      item.itemTitle && !item.itemTitle.startsWith('Componente ')
+                        ? item.itemTitle
+                        : matched?.title || item.itemTitle || item.itemSkuCode;
+                    const itemSlug = item.itemProductSlug || matched?.slug;
+                    const regularItemPrice = matched?.price ?? item.itemPrice ?? 0;
+                    const promoItemPrice =
+                      item.itemPromotionalPrice ?? matched?.promotionalPrice;
+                    const hasItemPromo =
+                      promoItemPrice !== undefined &&
+                      promoItemPrice !== null &&
+                      promoItemPrice > 0 &&
+                      promoItemPrice < regularItemPrice;
+
+                    const rowContent = (
+                      <>
+                        <div className="flex items-center gap-3 min-w-0">
+                          {coverUrl ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={coverUrl}
+                              alt={resolvedTitle}
+                              className="w-11 h-14 object-cover rounded border border-border shrink-0 bg-white dark:bg-zinc-900"
+                            />
+                          ) : (
+                            <div className="w-11 h-14 rounded border border-dashed border-border bg-muted/40 flex items-center justify-center text-muted-foreground shrink-0">
+                              <BookOpen className="w-4 h-4 opacity-50" />
+                            </div>
+                          )}
+                          <div className="min-w-0">
+                            <div className="font-semibold text-foreground leading-snug group-hover:text-primary transition-colors">
+                              {item.quantity > 1 && (
+                                <span className="text-purple-600 mr-1.5">{item.quantity}x</span>
+                              )}
+                              <span>{resolvedTitle}</span>
+                            </div>
+                            <span className="text-[11px] text-muted-foreground font-mono block mt-0.5">
+                              SKU: {item.itemSkuCode}
+                            </span>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <div className="text-right">
+                            {hasItemPromo ? (
+                              <>
+                                <span className="text-[10px] text-muted-foreground line-through block">
+                                  {formatCurrencyBRL(regularItemPrice)}
+                                </span>
+                                <span className="font-bold text-foreground">
+                                  {formatCurrencyBRL(promoItemPrice!)}
+                                </span>
+                              </>
+                            ) : regularItemPrice > 0 ? (
+                              <span className="font-bold text-foreground">
+                                {formatCurrencyBRL(regularItemPrice)}
+                              </span>
+                            ) : (
+                              <span className="text-muted-foreground font-medium">Gratuito</span>
+                            )}
+                            {item.fiscalAllocatedAmount !== undefined &&
+                              item.fiscalAllocatedAmount > 0 && (
+                                <span className="text-[10px] text-muted-foreground block">
+                                  No kit: {formatCurrencyBRL(item.fiscalAllocatedAmount)}
+                                </span>
+                              )}
+                          </div>
+                          {itemSlug && (
+                            <ChevronRight className="w-4 h-4 text-muted-foreground group-hover:text-primary shrink-0" />
+                          )}
+                        </div>
+                      </>
+                    );
+
+                    return (
+                      <li key={item.itemSkuId}>
+                        {itemSlug ? (
+                          <Link
+                            href={`/store/products/${itemSlug}`}
+                            className="p-3 flex items-center justify-between gap-3 text-xs hover:bg-muted/40 transition-colors group"
+                          >
+                            {rowContent}
+                          </Link>
+                        ) : (
+                          <div className="p-3 flex items-center justify-between gap-3 text-xs">
+                            {rowContent}
+                          </div>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </CardContent>
+            </Card>
           )}
 
           {/* Price & Stock Card */}

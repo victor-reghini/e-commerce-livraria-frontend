@@ -132,3 +132,97 @@ export function enrichStockMapWithBundles(
   }
   return enriched;
 }
+
+const EBOOK_COMPLEMENT_PREFIX = 'Arquivos Complementares (E-book):';
+const EBOOK_COMPLEMENT_LINE_REGEX = /^arquivos?\s+complementares?\s*\(e-?book\)\s*:/i;
+
+/**
+ * Identifica se um SKU representa um livro digital (e-book), que não possui peso físico nem estoque.
+ */
+export function isDigitalSku(
+  sku?: { bindingType?: string | null; isEbook?: boolean | null; ebookMetadata?: unknown | null } | null
+): boolean {
+  if (!sku) return false;
+  return (
+    sku.bindingType === 'DIGITAL_EBOOK' ||
+    sku.bindingType === 'EBOOK' ||
+    Boolean(sku.isEbook) ||
+    Boolean(sku.ebookMetadata)
+  );
+}
+
+/**
+ * Acrescenta chaves S3 complementares de e-book em catalogingSheetText preservando demais linhas.
+ */
+export function appendEbookComplementKeys(
+  sheetText: string | undefined | null,
+  newKeys: string[]
+): string {
+  const existingKeys: string[] = [];
+  const otherLines: string[] = [];
+
+  for (const rawLine of (sheetText || '').split(/\r?\n/)) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) continue;
+    if (EBOOK_COMPLEMENT_LINE_REGEX.test(trimmed)) {
+      const colonIdx = trimmed.indexOf(':');
+      const keysRaw = colonIdx >= 0 ? trimmed.slice(colonIdx + 1) : '';
+      for (const part of keysRaw.split(',')) {
+        const key = part.trim();
+        if (key && !existingKeys.includes(key)) {
+          existingKeys.push(key);
+        }
+      }
+    } else {
+      otherLines.push(trimmed);
+    }
+  }
+
+  for (const rawKey of newKeys) {
+    const key = rawKey.trim();
+    if (key && !existingKeys.includes(key)) {
+      existingKeys.push(key);
+    }
+  }
+
+  if (existingKeys.length > 0) {
+    otherLines.push(`${EBOOK_COMPLEMENT_PREFIX} ${existingKeys.join(', ')}`);
+  }
+
+  return otherLines.join('\n');
+}
+
+/**
+ * Remove uma chave S3 complementar de e-book de catalogingSheetText preservando demais linhas.
+ */
+export function removeEbookComplementKey(
+  sheetText: string | undefined | null,
+  keyToRemove: string
+): string {
+  const target = keyToRemove.trim();
+  const remainingKeys: string[] = [];
+  const otherLines: string[] = [];
+
+  for (const rawLine of (sheetText || '').split(/\r?\n/)) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) continue;
+    if (EBOOK_COMPLEMENT_LINE_REGEX.test(trimmed)) {
+      const colonIdx = trimmed.indexOf(':');
+      const keysRaw = colonIdx >= 0 ? trimmed.slice(colonIdx + 1) : '';
+      for (const part of keysRaw.split(',')) {
+        const key = part.trim();
+        if (key && key !== target && !remainingKeys.includes(key)) {
+          remainingKeys.push(key);
+        }
+      }
+    } else {
+      otherLines.push(trimmed);
+    }
+  }
+
+  if (remainingKeys.length > 0) {
+    otherLines.push(`${EBOOK_COMPLEMENT_PREFIX} ${remainingKeys.join(', ')}`);
+  }
+
+  return otherLines.join('\n');
+}

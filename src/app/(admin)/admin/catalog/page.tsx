@@ -8,7 +8,7 @@ import { getStoredBranchId } from '@/lib/api/tokens';
 import { useAuthStore } from '@/lib/stores/authStore';
 import { validateISBN, formatISBN } from '@/lib/utils/isbn';
 import { formatCurrencyBRL } from '@/lib/utils/formatters';
-import { resolveSkuAvailableStock } from '@/lib/utils/catalogHelpers';
+import { resolveSkuAvailableStock, isDigitalSku } from '@/lib/utils/catalogHelpers';
 import type {
   Product,
   Sku,
@@ -115,6 +115,20 @@ function resolveProductCover(prod: Product, allProducts?: Product[]): string | u
   return undefined;
 }
 
+type DraftSku = Partial<Sku> & { pendingEbookFiles?: File[] };
+
+function isKitProduct(prod: Product): boolean {
+  return prod.productType === 'BUNDLE' || (prod.skus || []).some((s) => Boolean(s.isBundle || s.isKit));
+}
+
+function formatSkuFileCount(sku: DraftSku): number {
+  if (sku.pendingEbookFiles && sku.pendingEbookFiles.length > 0) {
+    return sku.pendingEbookFiles.length;
+  }
+  const complementCount = (sku.attachments || []).filter((a) => a.kind === 'EBOOK_COMPLEMENT').length;
+  return (sku.ebookMetadata ? 1 : 0) + complementCount;
+}
+
 export default function CatalogPage() {
   const activeBranchId = useAuthStore((state) => state.activeBranchId);
   const [products, setProducts] = useState<Product[]>([]);
@@ -135,6 +149,8 @@ export default function CatalogPage() {
   const [isKitModalOpen, setIsKitModalOpen] = useState(false);
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
+  const [editingKitProduct, setEditingKitProduct] = useState<Product | null>(null);
+  const [editingKitSkuId, setEditingKitSkuId] = useState<string | null>(null);
 
   // Form de Produto
   const [productForm, setProductForm] = useState({
@@ -144,7 +160,7 @@ export default function CatalogPage() {
     categoryId: '',
     authorIds: [] as string[],
     publisherId: '',
-    skus: [] as Partial<Sku>[],
+    skus: [] as DraftSku[],
   });
 
   // SKU sendo editado/adicionado no formulário
@@ -161,6 +177,8 @@ export default function CatalogPage() {
     isKit: false,
     active: true,
   });
+  const [skuDraftFiles, setSkuDraftFiles] = useState<File[]>([]);
+  const [isSavingProduct, setIsSavingProduct] = useState(false);
 
   // Upload Presigned URL State
   const [uploadProgress, setUploadProgress] = useState<{ [key: string]: number }>({});
@@ -172,7 +190,9 @@ export default function CatalogPage() {
     skuCode: '',
     isbn: '',
     categoryId: '',
+    synopsis: '',
     price: 0,
+    active: true,
     items: [] as KitConstituentItem[],
   });
   const [kitPriceTouched, setKitPriceTouched] = useState(false);
@@ -181,6 +201,7 @@ export default function CatalogPage() {
   const [isLoadingKitStock, setIsLoadingKitStock] = useState(false);
   const [isSavingKit, setIsSavingKit] = useState(false);
   const [kitError, setKitError] = useState<string | null>(null);
+  const [isCustomFiscalAllocation, setIsCustomFiscalAllocation] = useState(false);
   const [fiscalDecomp, setFiscalDecomp] = useState<FiscalDecomposition | null>(null);
 
   // Importação em Lote State
@@ -282,10 +303,15 @@ export default function CatalogPage() {
       isKit: false,
       active: true,
     });
+    setSkuDraftFiles([]);
     setIsProductModalOpen(true);
   };
 
   const handleOpenEditProduct = (prod: Product) => {
+    if (isKitProduct(prod)) {
+      void handleOpenEditKit(prod);
+      return;
+    }
     setEditingProduct(prod);
     setProductForm({
       title: prod.title,
@@ -296,6 +322,7 @@ export default function CatalogPage() {
       publisherId: prod.publisherId || '',
       skus: prod.skus || [],
     });
+    setSkuDraftFiles([]);
     setIsProductModalOpen(true);
   };
 
@@ -310,9 +337,24 @@ export default function CatalogPage() {
       return;
     }
 
+    const digitalDraft = isDigitalSku(skuDraft);
+    if (digitalDraft && skuDraftFiles.length === 0) {
+      alert('Anexe pelo menos um arquivo do e-book (PDF, EPUB ou MOBI) para variações digitais.');
+      return;
+    }
+
+    const newDraft: DraftSku = {
+      ...skuDraft,
+      id: `temp-${Date.now()}`,
+      weightGrams: digitalDraft ? 0 : Math.max(0, Math.round(skuDraft.weightGrams ?? 0)),
+      stockQuantity: digitalDraft ? 0 : Math.max(0, Math.round(skuDraft.stockQuantity ?? 0)),
+      isEbook: digitalDraft,
+      pendingEbookFiles: digitalDraft ? [...skuDraftFiles] : undefined,
+    };
+
     setProductForm({
       ...productForm,
-      skus: [...productForm.skus, { ...skuDraft, id: `temp-${Date.now()}` }],
+      skus: [...productForm.skus, newDraft],
     });
 
     setSkuDraft({
@@ -328,6 +370,7 @@ export default function CatalogPage() {
       isKit: false,
       active: true,
     });
+    setSkuDraftFiles([]);
   };
 
   const handleRemoveSkuFromDraft = (index: number) => {
@@ -339,27 +382,99 @@ export default function CatalogPage() {
 
   const handleSaveProduct = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSavingProduct) return;
+    setIsSavingProduct(true);
     try {
+      const normalizedSlug = productForm.slug || productForm.title.toLowerCase().replace(/\s+/g, '-');
       if (editingProduct) {
-        const updated = await catalogApi.updateProduct(editingProduct.id, {
+        await catalogApi.updateProduct(editingProduct.id, {
           title: productForm.title,
-          slug: productForm.slug || productForm.title.toLowerCase().replace(/\s+/g, '-'),
+          slug: normalizedSlug,
           synopsis: productForm.synopsis,
           categoryId: productForm.categoryId,
           authorIds: productForm.authorIds,
           publisherId: productForm.publisherId,
         });
-        setProducts((prev) => prev.map((p) => (p.id === editingProduct.id ? { ...p, ...updated } : p)));
+
+        const keptIds = new Set(
+          productForm.skus
+            .map((s) => s.id)
+            .filter((id): id is string => Boolean(id) && !String(id).startsWith('temp-'))
+        );
+        const removedSkus = (editingProduct.skus || []).filter((orig) => !keptIds.has(orig.id));
+        for (const removed of removedSkus) {
+          await catalogApi.deleteSku(removed.id);
+        }
+
+        const pendingUploads: Array<{ sku: Sku; files: File[] }> = [];
+        for (const draft of productForm.skus) {
+          if (draft.id && String(draft.id).startsWith('temp-')) {
+            const createdSku = await catalogApi.createSku(editingProduct.id, draft);
+            if (draft.pendingEbookFiles && draft.pendingEbookFiles.length > 0) {
+              pendingUploads.push({ sku: createdSku, files: draft.pendingEbookFiles });
+            }
+          }
+        }
+
+        if (pendingUploads.length > 0) {
+          setUploadingField('ebook');
+          setUploadProgress((prev) => ({ ...prev, ebook: 5 }));
+          try {
+            for (const entry of pendingUploads) {
+              await catalogApi.uploadSkuEbookFiles(entry.sku, entry.files, {
+                onProgress: (pct) => setUploadProgress((prev) => ({ ...prev, ebook: pct })),
+              });
+            }
+          } finally {
+            setUploadingField(null);
+          }
+        }
+
+        const fresh = await catalogApi.getProductById(editingProduct.id);
+        setProducts((prev) => prev.map((p) => (p.id === editingProduct.id ? { ...p, ...fresh } : p)));
       } else {
         const created = await catalogApi.createProduct({
           ...productForm,
-          slug: productForm.slug || productForm.title.toLowerCase().replace(/\s+/g, '-'),
+          slug: normalizedSlug,
         });
-        setProducts((prev) => [created, ...prev]);
+
+        const draftsWithFiles = productForm.skus.filter(
+          (d) => d.pendingEbookFiles && d.pendingEbookFiles.length > 0
+        );
+        let finalProduct = created;
+
+        if (draftsWithFiles.length > 0) {
+          setUploadingField('ebook');
+          setUploadProgress((prev) => ({ ...prev, ebook: 5 }));
+          let uploadedAny = false;
+          try {
+            for (const draft of draftsWithFiles) {
+              const targetCode = (draft.skuCode || '').trim().toUpperCase();
+              const matchedSku = (created.skus || []).find(
+                (s) => s.skuCode.trim().toUpperCase() === targetCode
+              );
+              if (matchedSku && draft.pendingEbookFiles) {
+                await catalogApi.uploadSkuEbookFiles(matchedSku, draft.pendingEbookFiles, {
+                  onProgress: (pct) => setUploadProgress((prev) => ({ ...prev, ebook: pct })),
+                });
+                uploadedAny = true;
+              }
+            }
+          } finally {
+            setUploadingField(null);
+          }
+          if (uploadedAny) {
+            finalProduct = await catalogApi.getProductById(created.id);
+          }
+        }
+
+        setProducts((prev) => [finalProduct, ...prev]);
       }
       setIsProductModalOpen(false);
     } catch {
       alert('Erro ao salvar produto.');
+    } finally {
+      setIsSavingProduct(false);
     }
   };
 
@@ -376,6 +491,7 @@ export default function CatalogPage() {
   const refreshProductInState = async (productId: string) => {
     const fresh = await catalogApi.getProductById(productId);
     setEditingProduct((curr) => (curr && curr.id === productId ? fresh : curr));
+    setEditingKitProduct((curr) => (curr && curr.id === productId ? fresh : curr));
     setProducts((prev) => prev.map((p) => (p.id === productId ? fresh : p)));
     setProductForm((prev) => ({ ...prev, skus: fresh.skus || prev.skus }));
   };
@@ -414,29 +530,40 @@ export default function CatalogPage() {
     }
   };
 
-  const handleUploadEbook = async (productId: string, skuId: string, file: File) => {
+  const handleUploadEbookFiles = async (
+    productId: string,
+    sku: Sku,
+    files: File[],
+    replacePrimary = false
+  ) => {
+    if (!files || files.length === 0) return;
     setUploadingField('ebook');
     setUploadProgress((prev) => ({ ...prev, ebook: 10 }));
     try {
-      const lowerName = file.name.toLowerCase();
-      const format = lowerName.endsWith('.epub') ? 'EPUB' : 'PDF';
-      const contentType = file.type || (format === 'EPUB' ? 'application/epub+zip' : 'application/pdf');
-      const presigned = await catalogApi.getEbookUploadUrl(skuId, file.name, contentType);
-      await catalogApi.uploadBinaryToPresignedUrl(presigned.uploadUrl, file, contentType, (pct) => {
-        setUploadProgress((prev) => ({ ...prev, ebook: pct }));
-      });
-      await catalogApi.registerSkuEbook(skuId, {
-        fileS3Key: presigned.s3Key,
-        fileFormat: format,
-        fileSizeBytes: file.size,
-        drmEnabled: false,
+      await catalogApi.uploadSkuEbookFiles(sku, files, {
+        replacePrimary,
+        onProgress: (pct) => setUploadProgress((prev) => ({ ...prev, ebook: pct })),
       });
       await refreshProductInState(productId);
-      alert('Arquivo de E-book vinculado ao SKU com sucesso!');
+      alert(
+        files.length > 1
+          ? `${files.length} arquivos de e-book vinculados ao SKU com sucesso!`
+          : 'Arquivo de E-book vinculado ao SKU com sucesso!'
+      );
     } catch {
-      alert('Falha no upload ou vínculo do e-book.');
+      alert('Falha no upload ou vínculo dos arquivos do e-book.');
     } finally {
       setUploadingField(null);
+    }
+  };
+
+  const handleRemoveEbookComplement = async (productId: string, sku: Sku, s3Key: string) => {
+    if (!confirm('Remover este arquivo complementar do e-book?')) return;
+    try {
+      await catalogApi.removeSkuEbookComplement(sku, s3Key);
+      await refreshProductInState(productId);
+    } catch {
+      alert('Falha ao remover arquivo complementar do e-book.');
     }
   };
 
@@ -537,19 +664,82 @@ export default function CatalogPage() {
   }, [kitForm.items, kitStockMap, isLoadingKitStock]);
 
   const handleOpenKitBuilder = async () => {
+    setEditingKitProduct(null);
+    setEditingKitSkuId(null);
     setKitForm({
       title: '',
       skuCode: '',
       isbn: '',
       categoryId: '',
+      synopsis: '',
       price: 0,
+      active: true,
       items: [],
     });
     setKitPriceTouched(false);
     setKitItemSearch('');
     setKitError(null);
+    setIsCustomFiscalAllocation(false);
     setFiscalDecomp(null);
     setKitStockMap(catalogStockMap);
+    setIsKitModalOpen(true);
+
+    setIsLoadingKitStock(true);
+    try {
+      const fresh = await loadCatalogStock(activeBranchId);
+      setKitStockMap(fresh);
+    } finally {
+      setIsLoadingKitStock(false);
+    }
+  };
+
+  const handleOpenEditKit = async (prod: Product) => {
+    const kitSku = (prod.skus || []).find((s) => s.isBundle || s.isKit) || prod.skus?.[0];
+    const mappedItems: KitConstituentItem[] = (kitSku?.bundleItems || []).map((bi) => {
+      const matched = selectableKitSkus.find((s) => s.skuId === bi.itemSkuId);
+      const resolvedTitle =
+        bi.itemTitle && !bi.itemTitle.startsWith('Componente ')
+          ? bi.itemTitle
+          : matched?.title || bi.itemTitle || bi.itemSkuCode;
+      return {
+        skuId: bi.itemSkuId,
+        skuCode: matched?.skuCode || bi.itemSkuCode,
+        title: resolvedTitle,
+        quantity: Math.max(1, bi.quantity || 1),
+        unitPrice: matched?.unitPrice ?? bi.itemPrice ?? 0,
+        costPrice: matched?.costPrice ?? 0,
+        weightGrams: matched?.weightGrams ?? 0,
+        ncm: matched?.ncm || '4901.99.00',
+        coverUrl: matched?.coverUrl,
+        images: matched?.images,
+        fiscalAllocationPercentage: bi.fiscalAllocationPercentage ?? undefined,
+        fiscalAllocatedAmount: bi.fiscalAllocatedAmount ?? undefined,
+      };
+    });
+
+    const initialPrice = kitSku?.price ?? 0;
+    const hasCustomFiscal = mappedItems.some(
+      (it) =>
+        it.fiscalAllocatedAmount !== undefined || it.fiscalAllocationPercentage !== undefined
+    );
+    setEditingKitProduct(prod);
+    setEditingKitSkuId(kitSku?.id || null);
+    setKitForm({
+      title: prod.title,
+      skuCode: kitSku?.skuCode || '',
+      isbn: kitSku?.isbn ? formatISBN(kitSku.isbn) : '',
+      categoryId: prod.categoryId || '',
+      synopsis: prod.synopsis || '',
+      price: initialPrice,
+      active: prod.active !== false,
+      items: mappedItems,
+    });
+    setKitPriceTouched(true);
+    setKitItemSearch('');
+    setKitError(null);
+    setIsCustomFiscalAllocation(hasCustomFiscal);
+    setKitStockMap(catalogStockMap);
+    handleSimulateDecomposition(initialPrice, mappedItems, hasCustomFiscal, kitSku?.skuCode);
     setIsKitModalOpen(true);
 
     setIsLoadingKitStock(true);
@@ -575,7 +765,7 @@ export default function CatalogPage() {
       price: nextPrice,
       items: nextItems,
     }));
-    handleSimulateDecomposition(nextPrice, nextItems);
+    handleSimulateDecomposition(nextPrice, nextItems, isCustomFiscalAllocation);
   };
 
   const handleAddKitItem = (sku: (typeof selectableKitSkus)[number]) => {
@@ -617,23 +807,65 @@ export default function CatalogPage() {
     applyKitItemsUpdate(nextItems);
   };
 
-  const handleSimulateDecomposition = (total: number, items: KitConstituentItem[]) => {
+  const handleSimulateDecomposition = (
+    total: number,
+    items: KitConstituentItem[],
+    useCustom = false,
+    skuCodeOverride?: string
+  ) => {
     if (items.length === 0) {
       setFiscalDecomp(null);
       return;
     }
 
-    const sumOriginal = items.reduce((acc, it) => acc + it.unitPrice * it.quantity, 0);
+    if (useCustom) {
+      const decompItems = items.map((it) => {
+        const calc =
+          it.fiscalAllocatedAmount !== undefined
+            ? Math.max(0, Math.round(it.fiscalAllocatedAmount * 100) / 100)
+            : Math.max(
+                0,
+                Math.round(total * ((it.fiscalAllocationPercentage ?? 0) / 100) * 100) / 100
+              );
+        const prop =
+          total > 0
+            ? calc / total
+            : Math.max(0, (it.fiscalAllocationPercentage ?? 0) / 100);
+        return {
+          skuId: it.skuId,
+          skuCode: it.skuCode,
+          title: it.title,
+          ncm: it.ncm || '4901.99.00',
+          origin: '0 - Nacional',
+          quantity: it.quantity,
+          unitProportion: prop,
+          calculatedTotal: calc,
+          roundingAdjustmentCents: 0,
+        };
+      });
 
-    let allocatedTotal = 0;
-    const decompItems = items.map((it, idx) => {
-      const isLast = idx === items.length - 1;
-      const prop =
-        sumOriginal > 0 ? (it.unitPrice * it.quantity) / sumOriginal : 1 / items.length;
+      const sumAllocated =
+        Math.round(decompItems.reduce((acc, d) => acc + d.calculatedTotal, 0) * 100) / 100;
+      const diffCents = Math.round((total - sumAllocated) * 100);
+
+      setFiscalDecomp({
+        kitSkuId: skuCodeOverride || kitForm.skuCode || 'KIT-SIMULADO',
+        invoicedTotal: total,
+        items: decompItems,
+        totalRoundingAdjustmentCents: diffCents,
+      });
+      return;
+    }
+
+    const sumOriginal = items.reduce(
+      (acc, it) => acc + Math.max(0, it.unitPrice) * Math.max(1, it.quantity),
+      0
+    );
+
+    const decompItems = items.map((it) => {
+      const lineOriginal = Math.max(0, it.unitPrice) * Math.max(1, it.quantity);
+      const prop = sumOriginal > 0 ? lineOriginal / sumOriginal : 1 / items.length;
       const rawCalculated = Math.round(total * prop * 100) / 100;
-      if (!isLast) {
-        allocatedTotal = Math.round((allocatedTotal + rawCalculated) * 100) / 100;
-      }
       return {
         skuId: it.skuId,
         skuCode: it.skuCode,
@@ -642,23 +874,197 @@ export default function CatalogPage() {
         origin: '0 - Nacional',
         quantity: it.quantity,
         unitProportion: prop,
-        calculatedTotal: isLast ? Math.round((total - allocatedTotal) * 100) / 100 : rawCalculated,
+        calculatedTotal: rawCalculated,
         roundingAdjustmentCents: 0,
       };
     });
 
-    const lastIdx = decompItems.length - 1;
-    const lastItem = decompItems[lastIdx];
-    const unadjustedLast = Math.round(total * lastItem.unitProportion * 100) / 100;
-    const diffCents = Math.round((lastItem.calculatedTotal - unadjustedLast) * 100);
-    lastItem.roundingAdjustmentCents = diffCents;
+    const sumRaw =
+      Math.round(decompItems.reduce((acc, d) => acc + d.calculatedTotal, 0) * 100) / 100;
+    const diff = Math.round((total - sumRaw) * 100) / 100;
+    const diffCents = Math.round(diff * 100);
+
+    if (diff !== 0) {
+      let targetIdx = -1;
+      for (let i = decompItems.length - 1; i >= 0; i--) {
+        if (
+          decompItems[i].calculatedTotal + diff >= 0 &&
+          (decompItems[i].calculatedTotal > 0 || diff > 0)
+        ) {
+          targetIdx = i;
+          break;
+        }
+      }
+      if (targetIdx < 0) {
+        targetIdx = 0;
+        for (let i = 1; i < decompItems.length; i++) {
+          if (decompItems[i].calculatedTotal > decompItems[targetIdx].calculatedTotal) {
+            targetIdx = i;
+          }
+        }
+      }
+      decompItems[targetIdx].calculatedTotal =
+        Math.round((decompItems[targetIdx].calculatedTotal + diff) * 100) / 100;
+      decompItems[targetIdx].roundingAdjustmentCents = diffCents;
+    }
 
     setFiscalDecomp({
-      kitSkuId: kitForm.skuCode || 'KIT-SIMULADO',
+      kitSkuId: skuCodeOverride || kitForm.skuCode || 'KIT-SIMULADO',
       invoicedTotal: total,
       items: decompItems,
       totalRoundingAdjustmentCents: diffCents,
     });
+  };
+
+  const freezeCurrentFiscalItems = (): KitConstituentItem[] => {
+    const bySku = new Map((fiscalDecomp?.items || []).map((d) => [d.skuId, d]));
+    return kitForm.items.map((it) => {
+      if (it.fiscalAllocatedAmount !== undefined) return it;
+      const decomp = bySku.get(it.skuId);
+      const amount = decomp ? decomp.calculatedTotal : 0;
+      const pct =
+        kitForm.price > 0
+          ? Math.round((amount / kitForm.price) * 10000) / 100
+          : decomp
+            ? Math.round(decomp.unitProportion * 10000) / 100
+            : 0;
+      return {
+        ...it,
+        fiscalAllocatedAmount: amount,
+        fiscalAllocationPercentage: pct,
+      };
+    });
+  };
+
+  const handleUpdateFiscalProportion = (skuId: string, rawPercent: number) => {
+    setKitError(null);
+    const percent = Math.min(100, Math.max(0, Number.isFinite(rawPercent) ? rawPercent : 0));
+    const amount = Math.round(kitForm.price * (percent / 100) * 100) / 100;
+    const baseItems = freezeCurrentFiscalItems();
+    const nextItems = baseItems.map((it) =>
+      it.skuId === skuId
+        ? {
+            ...it,
+            fiscalAllocationPercentage: Math.round(percent * 100) / 100,
+            fiscalAllocatedAmount: amount,
+          }
+        : it
+    );
+    setIsCustomFiscalAllocation(true);
+    setKitForm((prev) => ({ ...prev, items: nextItems }));
+    handleSimulateDecomposition(kitForm.price, nextItems, true);
+  };
+
+  const handleUpdateFiscalAmount = (skuId: string, rawAmount: number) => {
+    setKitError(null);
+    const amount = Math.max(0, Number.isFinite(rawAmount) ? Math.round(rawAmount * 100) / 100 : 0);
+    const percent =
+      kitForm.price > 0 ? Math.round((amount / kitForm.price) * 10000) / 100 : 0;
+    const baseItems = freezeCurrentFiscalItems();
+    const nextItems = baseItems.map((it) =>
+      it.skuId === skuId
+        ? {
+            ...it,
+            fiscalAllocatedAmount: amount,
+            fiscalAllocationPercentage: percent,
+          }
+        : it
+    );
+    setIsCustomFiscalAllocation(true);
+    setKitForm((prev) => ({ ...prev, items: nextItems }));
+    handleSimulateDecomposition(kitForm.price, nextItems, true);
+  };
+
+  const handleDistributeFiscalEqually = () => {
+    setKitError(null);
+    const count = kitForm.items.length;
+    if (count === 0) return;
+
+    const totalCents = Math.round(kitForm.price * 100);
+    const baseCents = Math.floor(totalCents / count);
+    const remainderCents = totalCents - baseCents * count;
+
+    const nextItems = kitForm.items.map((it, idx) => {
+      const cents = idx === count - 1 ? baseCents + remainderCents : baseCents;
+      const amount = cents / 100;
+      const pct =
+        kitForm.price > 0
+          ? Math.round((amount / kitForm.price) * 10000) / 100
+          : Math.round((10000 / count)) / 100;
+      return {
+        ...it,
+        fiscalAllocatedAmount: amount,
+        fiscalAllocationPercentage: pct,
+      };
+    });
+
+    setIsCustomFiscalAllocation(true);
+    setKitForm((prev) => ({ ...prev, items: nextItems }));
+    handleSimulateDecomposition(kitForm.price, nextItems, true);
+  };
+
+  const handleResetFiscalAuto = () => {
+    setKitError(null);
+    const clearedItems = kitForm.items.map((it) => ({
+      ...it,
+      fiscalAllocatedAmount: undefined,
+      fiscalAllocationPercentage: undefined,
+    }));
+    setIsCustomFiscalAllocation(false);
+    setKitForm((prev) => ({ ...prev, items: clearedItems }));
+    handleSimulateDecomposition(kitForm.price, clearedItems, false);
+  };
+
+  const handleReconcileFiscalDifference = () => {
+    setKitError(null);
+    if (kitForm.items.length === 0) return;
+
+    const baseItems = freezeCurrentFiscalItems();
+    const sumAllocated =
+      Math.round(
+        baseItems.reduce((acc, it) => acc + (it.fiscalAllocatedAmount ?? 0), 0) * 100
+      ) / 100;
+    const diff = Math.round((kitForm.price - sumAllocated) * 100) / 100;
+    if (diff === 0) return;
+
+    let targetIdx = -1;
+    for (let i = baseItems.length - 1; i >= 0; i--) {
+      const curr = baseItems[i].fiscalAllocatedAmount ?? 0;
+      if (curr + diff >= 0 && (curr > 0 || diff > 0)) {
+        targetIdx = i;
+        break;
+      }
+    }
+    if (targetIdx < 0) {
+      targetIdx = 0;
+      for (let i = 1; i < baseItems.length; i++) {
+        if (
+          (baseItems[i].fiscalAllocatedAmount ?? 0) >
+          (baseItems[targetIdx].fiscalAllocatedAmount ?? 0)
+        ) {
+          targetIdx = i;
+        }
+      }
+    }
+
+    const nextItems = baseItems.map((it, idx) => {
+      if (idx !== targetIdx) return it;
+      const nextAmt = Math.max(
+        0,
+        Math.round(((it.fiscalAllocatedAmount ?? 0) + diff) * 100) / 100
+      );
+      const nextPct =
+        kitForm.price > 0 ? Math.round((nextAmt / kitForm.price) * 10000) / 100 : 0;
+      return {
+        ...it,
+        fiscalAllocatedAmount: nextAmt,
+        fiscalAllocationPercentage: nextPct,
+      };
+    });
+
+    setIsCustomFiscalAllocation(true);
+    setKitForm((prev) => ({ ...prev, items: nextItems }));
+    handleSimulateDecomposition(kitForm.price, nextItems, true);
   };
 
   const handleSaveKit = async () => {
@@ -688,6 +1094,26 @@ export default function CatalogPage() {
       }
     }
 
+    const decompBySku = new Map((fiscalDecomp?.items || []).map((d) => [d.skuId, d]));
+    if (isCustomFiscalAllocation) {
+      const sumAllocated =
+        Math.round(
+          kitForm.items.reduce((acc, it) => {
+            const amt =
+              it.fiscalAllocatedAmount ??
+              decompBySku.get(it.skuId)?.calculatedTotal ??
+              0;
+            return acc + amt;
+          }, 0) * 100
+        ) / 100;
+      if (Math.abs(sumAllocated - kitForm.price) >= 0.005) {
+        setKitError(
+          `A soma do rateio fiscal (${formatCurrencyBRL(sumAllocated)}) deve ser igual ao preço de venda do kit (${formatCurrencyBRL(kitForm.price)}).`
+        );
+        return;
+      }
+    }
+
     const totalCostPrice =
       Math.round(
         kitForm.items.reduce((acc, it) => acc + (it.costPrice ?? 0) * it.quantity, 0) * 100
@@ -698,23 +1124,64 @@ export default function CatalogPage() {
 
     setIsSavingKit(true);
     try {
-      const createdKit = await catalogApi.createKit({
-        title: kitForm.title,
-        skuCode: kitForm.skuCode,
-        isbn: kitForm.isbn.trim() || undefined,
-        categoryId: kitForm.categoryId || undefined,
-        price: kitForm.price,
-        costPrice: totalCostPrice,
-        weightGrams: totalWeightGrams,
-        items: kitForm.items.map((it) => ({
+      const bundlePayload = kitForm.items.map((it) => {
+        const decomp = decompBySku.get(it.skuId);
+        const amount = isCustomFiscalAllocation
+          ? (it.fiscalAllocatedAmount ?? decomp?.calculatedTotal ?? 0)
+          : undefined;
+        const pct = isCustomFiscalAllocation
+          ? (it.fiscalAllocationPercentage ??
+              (kitForm.price > 0 && amount !== undefined
+                ? Math.round((amount / kitForm.price) * 10000) / 100
+                : 0))
+          : undefined;
+        return {
           itemSkuId: it.skuId,
           quantity: it.quantity,
-          bundleType: 'DYNAMIC_VIRTUAL',
+          bundleType: 'DYNAMIC_VIRTUAL' as const,
           discountPercentage: 0,
-        })),
-        images: kitInheritedImages,
+          fiscalAllocationPercentage: pct,
+          fiscalAllocatedAmount: amount,
+        };
       });
-      setProducts((prev) => [createdKit, ...prev]);
+
+      if (editingKitProduct && editingKitSkuId) {
+        const kitSku =
+          editingKitProduct.skus?.find((s) => s.id === editingKitSkuId) ||
+          editingKitProduct.skus?.[0];
+        const updatedKit = await catalogApi.updateKit(editingKitProduct.id, editingKitSkuId, {
+          title: kitForm.title,
+          slug: editingKitProduct.slug,
+          synopsis: kitForm.synopsis || undefined,
+          categoryId: kitForm.categoryId || undefined,
+          active: kitForm.active,
+          isbn: kitForm.isbn.trim() || undefined,
+          barcode: kitSku?.barcode,
+          bindingType: kitSku?.bindingType || 'OUTRO',
+          price: kitForm.price,
+          costPrice: totalCostPrice,
+          weightGrams: totalWeightGrams,
+          ncm: kitSku?.ncm,
+          cfop: kitSku?.cfop,
+          items: bundlePayload,
+          syncImagesIfEmpty: kitInheritedImages,
+        });
+        setProducts((prev) => prev.map((p) => (p.id === editingKitProduct.id ? updatedKit : p)));
+      } else {
+        const createdKit = await catalogApi.createKit({
+          title: kitForm.title,
+          skuCode: kitForm.skuCode,
+          synopsis: kitForm.synopsis || undefined,
+          isbn: kitForm.isbn.trim() || undefined,
+          categoryId: kitForm.categoryId || undefined,
+          price: kitForm.price,
+          costPrice: totalCostPrice,
+          weightGrams: totalWeightGrams,
+          items: bundlePayload,
+          images: kitInheritedImages,
+        });
+        setProducts((prev) => [createdKit, ...prev]);
+      }
       setIsKitModalOpen(false);
     } catch (err: unknown) {
       let msg = 'Falha ao salvar o kit virtual no catálogo.';
@@ -1008,9 +1475,14 @@ export default function CatalogPage() {
                         <td className="px-6 py-4">
                           <div className="flex flex-wrap gap-1.5">
                             {skus.map((sku) => {
-                              const stockQty = resolveSkuAvailableStock(sku, catalogStockMap, products);
+                              const isDigital = isDigitalSku(sku);
+                              const stockQty = isDigital
+                                ? 0
+                                : resolveSkuAvailableStock(sku, catalogStockMap, products);
                               const isKitDerivedStock =
-                                Boolean(sku.isBundle || sku.isKit) && !(catalogStockMap[sku.id] > 0);
+                                !isDigital &&
+                                Boolean(sku.isBundle || sku.isKit) &&
+                                !(catalogStockMap[sku.id] > 0);
                               const ebook = sku.ebookMetadata;
                               const atts = sku.attachments || [];
                               return (
@@ -1022,16 +1494,22 @@ export default function CatalogPage() {
                                     <Badge variant="secondary" className="text-[10px] py-0 px-1">
                                       {sku.bindingType}
                                     </Badge>
-                                    <span
-                                      className="text-muted-foreground text-[11px]"
-                                      title={
-                                        isKitDerivedStock
-                                          ? 'Calculado pelo estoque dos componentes do kit'
-                                          : undefined
-                                      }
-                                    >
-                                      Estoque: <strong>{stockQty}</strong>
-                                    </span>
+                                    {isDigital ? (
+                                      <span className="text-purple-700 dark:text-purple-300 text-[11px] font-medium">
+                                        Digital
+                                      </span>
+                                    ) : (
+                                      <span
+                                        className="text-muted-foreground text-[11px]"
+                                        title={
+                                          isKitDerivedStock
+                                            ? 'Calculado pelo estoque dos componentes do kit'
+                                            : undefined
+                                        }
+                                      >
+                                        Estoque: <strong>{stockQty}</strong>
+                                      </span>
+                                    )}
                                   </div>
                                   {ebook && (
                                     <button
@@ -1242,74 +1720,102 @@ export default function CatalogPage() {
 
                 {/* Lista de SKUs atuais */}
                 <div className="space-y-2">
-                  {productForm.skus.map((sku, index) => (
-                    <div
-                      key={index}
-                      className="flex items-center justify-between p-3 rounded-lg bg-muted/40 border border-border text-xs"
-                    >
-                      <div className="flex items-center gap-3">
-                        <span className="font-mono font-bold text-primary">{sku.skuCode}</span>
-                        <Badge variant="outline">{sku.bindingType}</Badge>
-                        <span className="text-muted-foreground">ISBN: {formatISBN(sku.isbn || '')}</span>
-                        <span className="font-semibold text-foreground">
-                          {formatCurrencyBRL(sku.price || 0)}
-                        </span>
-                        <span className="text-muted-foreground">
-                          Qtd: {resolveSkuAvailableStock(sku as Sku, catalogStockMap, products)}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        {/* Upload Presigned URL S3 */}
-                        {editingProduct && sku.id && !String(sku.id).startsWith('temp-') && (
-                          <div className="flex items-center gap-1">
-                            <label className="cursor-pointer inline-flex items-center gap-1 bg-card hover:bg-muted border border-border px-2 py-1 rounded text-[11px] text-foreground">
-                              <ImageIcon className="w-3.5 h-3.5 text-blue-500" />
-                              Capa
-                              <input
-                                type="file"
-                                accept="image/*"
-                                className="hidden"
-                                onChange={(e) => {
-                                  if (e.target.files?.[0]) {
-                                    handleUploadCover(
-                                      editingProduct.id,
-                                      e.target.files[0],
-                                      sku.id,
-                                      !(editingProduct.images && editingProduct.images.length > 0)
-                                    );
-                                  }
-                                }}
-                              />
-                            </label>
+                  {productForm.skus.map((sku, index) => {
+                    const digital = isDigitalSku(sku);
+                    const fileCount = formatSkuFileCount(sku);
+                    return (
+                      <div
+                        key={index}
+                        className="p-3 rounded-lg bg-muted/40 border border-border text-xs space-y-2"
+                      >
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <div className="flex items-center gap-3 flex-wrap">
+                            <span className="font-mono font-bold text-primary">{sku.skuCode}</span>
+                            <Badge variant="outline">{sku.bindingType}</Badge>
+                            <span className="text-muted-foreground">ISBN: {formatISBN(sku.isbn || '')}</span>
+                            <span className="font-semibold text-foreground">
+                              {formatCurrencyBRL(sku.price || 0)}
+                            </span>
+                            {digital ? (
+                              <span className="text-purple-700 dark:text-purple-300 font-medium">
+                                Digital • {fileCount} arquivo(s)
+                              </span>
+                            ) : (
+                              <span className="text-muted-foreground">
+                                Qtd: {resolveSkuAvailableStock(sku as Sku, catalogStockMap, products)}
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-2">
+                            {/* Upload Presigned URL S3 */}
+                            {editingProduct && sku.id && !String(sku.id).startsWith('temp-') && (
+                              <div className="flex items-center gap-1">
+                                <label className="cursor-pointer inline-flex items-center gap-1 bg-card hover:bg-muted border border-border px-2 py-1 rounded text-[11px] text-foreground">
+                                  <ImageIcon className="w-3.5 h-3.5 text-blue-500" />
+                                  Capa
+                                  <input
+                                    type="file"
+                                    accept="image/*"
+                                    className="hidden"
+                                    onChange={(e) => {
+                                      if (e.target.files?.[0]) {
+                                        handleUploadCover(
+                                          editingProduct.id,
+                                          e.target.files[0],
+                                          sku.id,
+                                          !(editingProduct.images && editingProduct.images.length > 0)
+                                        );
+                                      }
+                                      e.target.value = '';
+                                    }}
+                                  />
+                                </label>
 
-                            <label className="cursor-pointer inline-flex items-center gap-1 bg-card hover:bg-muted border border-border px-2 py-1 rounded text-[11px] text-foreground">
-                              <FileText className="w-3.5 h-3.5 text-purple-500" />
-                              EPUB/PDF
-                              <input
-                                type="file"
-                                accept=".epub,.pdf"
-                                className="hidden"
-                                onChange={(e) => {
-                                  if (e.target.files?.[0] && sku.id) {
-                                    handleUploadEbook(editingProduct.id, sku.id, e.target.files[0]);
-                                  }
-                                }}
-                              />
-                            </label>
+                                <label className="cursor-pointer inline-flex items-center gap-1 bg-card hover:bg-muted border border-border px-2 py-1 rounded text-[11px] text-foreground">
+                                  <FileText className="w-3.5 h-3.5 text-purple-500" />
+                                  EPUB/PDF
+                                  <input
+                                    type="file"
+                                    multiple
+                                    accept=".pdf,.epub,.mobi,.azw3"
+                                    className="hidden"
+                                    onChange={(e) => {
+                                      if (e.target.files && e.target.files.length > 0 && sku.id) {
+                                        handleUploadEbookFiles(
+                                          editingProduct.id,
+                                          sku as Sku,
+                                          Array.from(e.target.files)
+                                        );
+                                      }
+                                      e.target.value = '';
+                                    }}
+                                  />
+                                </label>
+                              </div>
+                            )}
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              className="h-7 w-7 p-0 text-destructive"
+                              onClick={() => handleRemoveSkuFromDraft(index)}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </Button>
+                          </div>
+                        </div>
+                        {sku.pendingEbookFiles && sku.pendingEbookFiles.length > 0 && (
+                          <div className="text-[11px] text-muted-foreground flex flex-wrap items-center gap-1.5">
+                            <Paperclip className="w-3 h-3 text-purple-500" />
+                            <span>Arquivos pendentes ao salvar:</span>
+                            <span className="font-mono text-foreground">
+                              {sku.pendingEbookFiles.map((f) => f.name).join(', ')}
+                            </span>
                           </div>
                         )}
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          className="h-7 w-7 p-0 text-destructive"
-                          onClick={() => handleRemoveSkuFromDraft(index)}
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </Button>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
 
                 {/* Barra de Progresso de Upload S3 se ativo */}
@@ -1329,110 +1835,234 @@ export default function CatalogPage() {
                 )}
 
                 {/* Card de Adição de Nova Variação com Validação em Tempo Real de ISBN */}
-                <div className="p-4 rounded-xl border border-dashed border-border bg-card/60 space-y-4">
-                  <h4 className="text-xs font-bold text-foreground uppercase">
-                    Adicionar Nova Variação de SKU
-                  </h4>
+                {(() => {
+                  const isDigitalSkuDraft = isDigitalSku(skuDraft);
+                  return (
+                    <div className="p-4 rounded-xl border border-dashed border-border bg-card/60 space-y-4">
+                      <h4 className="text-xs font-bold text-foreground uppercase">
+                        Adicionar Nova Variação de SKU
+                      </h4>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-                    <div className="space-y-1">
-                      <Label className="text-xs">Código SKU</Label>
-                      <Input
-                        value={skuDraft.skuCode || ''}
-                        onChange={(e) => setSkuDraft({ ...skuDraft, skuCode: e.target.value.toUpperCase() })}
-                        placeholder="Ex: LIV-DC-BROCH"
-                        className="text-xs font-mono"
-                      />
-                    </div>
+                      <div
+                        className={`grid grid-cols-1 gap-3 ${
+                          isDigitalSkuDraft ? 'sm:grid-cols-3' : 'sm:grid-cols-4'
+                        }`}
+                      >
+                        <div className="space-y-1">
+                          <Label className="text-xs">Código SKU</Label>
+                          <Input
+                            value={skuDraft.skuCode || ''}
+                            onChange={(e) => setSkuDraft({ ...skuDraft, skuCode: e.target.value.toUpperCase() })}
+                            placeholder="Ex: LIV-DC-BROCH"
+                            className="text-xs font-mono"
+                          />
+                        </div>
 
-                    <div className="space-y-1">
-                      <div className="flex items-center justify-between">
-                        <Label className="text-xs">ISBN-10 ou 13</Label>
-                        {skuDraft.isbn && (
-                          <span
-                            className={`text-[10px] font-semibold ${
-                              validateISBN(skuDraft.isbn).isValid ? 'text-emerald-500' : 'text-destructive'
-                            }`}
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between">
+                            <Label className="text-xs">ISBN-10 ou 13</Label>
+                            {skuDraft.isbn && (
+                              <span
+                                className={`text-[10px] font-semibold ${
+                                  validateISBN(skuDraft.isbn).isValid ? 'text-emerald-500' : 'text-destructive'
+                                }`}
+                              >
+                                {validateISBN(skuDraft.isbn).type}
+                              </span>
+                            )}
+                          </div>
+                          <Input
+                            value={skuDraft.isbn || ''}
+                            onChange={(e) => setSkuDraft({ ...skuDraft, isbn: e.target.value })}
+                            placeholder="Ex: 9788535902778"
+                            className="text-xs font-mono"
+                          />
+                        </div>
+
+                        <div className="space-y-1">
+                          <Label className="text-xs">Encadernação</Label>
+                          <select
+                            value={skuDraft.bindingType}
+                            onChange={(e) => {
+                              const nextBinding = e.target.value as BindingType;
+                              if (nextBinding === 'DIGITAL_EBOOK') {
+                                setSkuDraft({
+                                  ...skuDraft,
+                                  bindingType: nextBinding,
+                                  weightGrams: 0,
+                                  stockQuantity: 0,
+                                  isEbook: true,
+                                });
+                              } else {
+                                setSkuDraft({
+                                  ...skuDraft,
+                                  bindingType: nextBinding,
+                                  weightGrams:
+                                    skuDraft.weightGrams && skuDraft.weightGrams > 0 ? skuDraft.weightGrams : 350,
+                                  stockQuantity:
+                                    skuDraft.stockQuantity && skuDraft.stockQuantity > 0
+                                      ? skuDraft.stockQuantity
+                                      : 10,
+                                  isEbook: false,
+                                });
+                                setSkuDraftFiles([]);
+                              }
+                            }}
+                            className="flex h-10 w-full rounded-md border border-input bg-card px-2 py-1 text-xs"
                           >
-                            {validateISBN(skuDraft.isbn).type}
-                          </span>
+                            {BINDING_OPTIONS.map((opt) => (
+                              <option key={opt.value} value={opt.value}>
+                                {opt.label}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        {!isDigitalSkuDraft && (
+                          <div className="space-y-1">
+                            <Label className="text-xs">Estoque Inicial</Label>
+                            <Input
+                              type="number"
+                              value={skuDraft.stockQuantity || 0}
+                              onChange={(e) =>
+                                setSkuDraft({ ...skuDraft, stockQuantity: parseInt(e.target.value) || 0 })
+                              }
+                              className="text-xs"
+                            />
+                          </div>
                         )}
                       </div>
-                      <Input
-                        value={skuDraft.isbn || ''}
-                        onChange={(e) => setSkuDraft({ ...skuDraft, isbn: e.target.value })}
-                        placeholder="Ex: 9788535902778"
-                        className="text-xs font-mono"
-                      />
-                    </div>
 
-                    <div className="space-y-1">
-                      <Label className="text-xs">Encadernação</Label>
-                      <select
-                        value={skuDraft.bindingType}
-                        onChange={(e) => setSkuDraft({ ...skuDraft, bindingType: e.target.value as BindingType })}
-                        className="flex h-10 w-full rounded-md border border-input bg-card px-2 py-1 text-xs"
+                      <div
+                        className={`grid grid-cols-1 gap-3 ${
+                          isDigitalSkuDraft ? 'sm:grid-cols-3' : 'sm:grid-cols-4'
+                        }`}
                       >
-                        {BINDING_OPTIONS.map((opt) => (
-                          <option key={opt.value} value={opt.value}>
-                            {opt.label}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
+                        <div className="space-y-1">
+                          <Label className="text-xs">Preço de Venda</Label>
+                          <CurrencyInput
+                            value={skuDraft.price || 0}
+                            onValueChange={(price) => setSkuDraft({ ...skuDraft, price })}
+                            className="text-xs"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <Label className="text-xs">Preço de Custo</Label>
+                          <CurrencyInput
+                            value={skuDraft.costPrice || 0}
+                            onValueChange={(costPrice) => setSkuDraft({ ...skuDraft, costPrice })}
+                            className="text-xs"
+                          />
+                        </div>
+                        {!isDigitalSkuDraft && (
+                          <div className="space-y-1">
+                            <Label className="text-xs">Peso para Frete (g)</Label>
+                            <Input
+                              type="number"
+                              value={skuDraft.weightGrams || ''}
+                              onChange={(e) =>
+                                setSkuDraft({ ...skuDraft, weightGrams: parseInt(e.target.value) || 0 })
+                              }
+                              placeholder="350"
+                              className="text-xs"
+                            />
+                          </div>
+                        )}
+                        <div className="flex items-end">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="secondary"
+                            onClick={handleAddSkuToDraft}
+                            className="w-full text-xs"
+                          >
+                            <Plus className="w-3.5 h-3.5 mr-1" />
+                            Inserir SKU
+                          </Button>
+                        </div>
+                      </div>
 
-                    <div className="space-y-1">
-                      <Label className="text-xs">Estoque Inicial</Label>
-                      <Input
-                        type="number"
-                        value={skuDraft.stockQuantity || 0}
-                        onChange={(e) => setSkuDraft({ ...skuDraft, stockQuantity: parseInt(e.target.value) || 0 })}
-                        className="text-xs"
-                      />
-                    </div>
-                  </div>
+                      {isDigitalSkuDraft && (
+                        <div className="p-3 rounded-lg bg-muted/30 border border-border space-y-2.5">
+                          <div className="flex items-center justify-between gap-2 flex-wrap">
+                            <div>
+                              <Label className="text-xs font-semibold text-foreground">
+                                Arquivos do E-book (1 ou mais)
+                              </Label>
+                              <p className="text-[11px] text-muted-foreground">
+                                Livros digitais não têm peso nem estoque.
+                              </p>
+                            </div>
+                            <label className="cursor-pointer inline-flex items-center gap-1.5 bg-primary/10 hover:bg-primary/20 text-primary border border-primary/30 px-3 py-1.5 rounded-md text-xs font-medium">
+                              <FileText className="w-3.5 h-3.5" />
+                              Selecionar Arquivo(s)
+                              <input
+                                type="file"
+                                multiple
+                                accept=".pdf,.epub,.mobi,.azw3"
+                                className="hidden"
+                                onChange={(e) => {
+                                  const selected = Array.from(e.target.files || []);
+                                  if (selected.length > 0) {
+                                    setSkuDraftFiles((prev) => {
+                                      const existing = new Set(prev.map((f) => `${f.name}:${f.size}`));
+                                      const merged = [...prev];
+                                      for (const file of selected) {
+                                        const sig = `${file.name}:${file.size}`;
+                                        if (!existing.has(sig)) {
+                                          existing.add(sig);
+                                          merged.push(file);
+                                        }
+                                      }
+                                      return merged;
+                                    });
+                                  }
+                                  e.target.value = '';
+                                }}
+                              />
+                            </label>
+                          </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-                    <div className="space-y-1">
-                      <Label className="text-xs">Preço de Venda</Label>
-                      <CurrencyInput
-                        value={skuDraft.price || 0}
-                        onValueChange={(price) => setSkuDraft({ ...skuDraft, price })}
-                        className="text-xs"
-                      />
+                          {skuDraftFiles.length > 0 ? (
+                            <div className="space-y-1.5">
+                              {skuDraftFiles.map((file, idx) => (
+                                <div
+                                  key={`${file.name}-${file.size}-${idx}`}
+                                  className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded bg-card border border-border text-xs"
+                                >
+                                  <div className="flex items-center gap-2 min-w-0">
+                                    <FileText className="w-3.5 h-3.5 text-purple-500 shrink-0" />
+                                    <span className="font-mono truncate">{file.name}</span>
+                                    <span className="text-[11px] text-muted-foreground shrink-0">
+                                      {formatBytes(file.size)}
+                                    </span>
+                                    <Badge variant={idx === 0 ? 'secondary' : 'outline'} className="text-[10px]">
+                                      {idx === 0 ? 'Principal' : 'Adicional'}
+                                    </Badge>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setSkuDraftFiles((prev) => prev.filter((_, fileIdx) => fileIdx !== idx))
+                                    }
+                                    className="text-muted-foreground hover:text-destructive p-0.5 rounded"
+                                    aria-label={`Remover arquivo ${file.name}`}
+                                  >
+                                    <X className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              ))}
+                            </div>
+                          ) : (
+                            <p className="text-[11px] text-muted-foreground italic">
+                              Nenhum arquivo selecionado ainda (PDF, EPUB, MOBI).
+                            </p>
+                          )}
+                        </div>
+                      )}
                     </div>
-                    <div className="space-y-1">
-                      <Label className="text-xs">Preço de Custo</Label>
-                      <CurrencyInput
-                        value={skuDraft.costPrice || 0}
-                        onValueChange={(costPrice) => setSkuDraft({ ...skuDraft, costPrice })}
-                        className="text-xs"
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <Label className="text-xs">Peso para Frete (g)</Label>
-                      <Input
-                        type="number"
-                        value={skuDraft.weightGrams || ''}
-                        onChange={(e) => setSkuDraft({ ...skuDraft, weightGrams: parseInt(e.target.value) || 0 })}
-                        placeholder="350"
-                        className="text-xs"
-                      />
-                    </div>
-                    <div className="flex items-end">
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="secondary"
-                        onClick={handleAddSkuToDraft}
-                        className="w-full text-xs"
-                      >
-                        <Plus className="w-3.5 h-3.5 mr-1" />
-                        Inserir SKU
-                      </Button>
-                    </div>
-                  </div>
-                </div>
+                  );
+                })()}
               </div>
 
               {/* Seção 3: Mídias, Capas, E-books e Anexos Vinculados */}
@@ -1533,6 +2163,11 @@ export default function CatalogPage() {
                         <div className="flex items-center justify-between gap-2 flex-wrap">
                           <div className="flex items-center gap-2">
                             <span className="font-mono font-semibold text-primary">{sku.skuCode}</span>
+                            {isDigitalSku(sku) && (
+                              <Badge variant="outline" className="text-[10px]">
+                                Digital
+                              </Badge>
+                            )}
                             {sku.ebookMetadata ? (
                               <Badge variant="secondary" className="text-[10px]">
                                 {sku.ebookMetadata.fileFormat} • {formatBytes(sku.ebookMetadata.fileSizeBytes)}
@@ -1541,7 +2176,7 @@ export default function CatalogPage() {
                               <span className="text-muted-foreground">Sem arquivo de e-book</span>
                             )}
                           </div>
-                          <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-2 flex-wrap">
                             {sku.ebookMetadata && (
                               <Button
                                 type="button"
@@ -1554,17 +2189,46 @@ export default function CatalogPage() {
                                 Baixar E-book
                               </Button>
                             )}
+                            {sku.ebookMetadata && (
+                              <label className="cursor-pointer inline-flex items-center gap-1 bg-card hover:bg-muted border border-border px-2.5 py-1 rounded text-xs font-medium">
+                                <FileText className="w-3.5 h-3.5 text-purple-500" />
+                                Substituir Principal
+                                <input
+                                  type="file"
+                                  accept=".pdf,.epub,.mobi,.azw3"
+                                  className="hidden"
+                                  onChange={(e) => {
+                                    if (e.target.files?.[0]) {
+                                      handleUploadEbookFiles(
+                                        editingProduct.id,
+                                        sku,
+                                        [e.target.files[0]],
+                                        true
+                                      );
+                                    }
+                                    e.target.value = '';
+                                  }}
+                                />
+                              </label>
+                            )}
                             <label className="cursor-pointer inline-flex items-center gap-1 bg-card hover:bg-muted border border-border px-2.5 py-1 rounded text-xs font-medium">
                               <FileText className="w-3.5 h-3.5 text-purple-500" />
-                              {sku.ebookMetadata ? 'Substituir E-book' : 'Enviar E-book (PDF/EPUB)'}
+                              {sku.ebookMetadata ? 'Adicionar Arquivo(s)' : 'Enviar E-book (PDF/EPUB)'}
                               <input
                                 type="file"
-                                accept=".pdf,.epub"
+                                multiple
+                                accept=".pdf,.epub,.mobi,.azw3"
                                 className="hidden"
                                 onChange={(e) => {
-                                  if (e.target.files?.[0]) {
-                                    handleUploadEbook(editingProduct.id, sku.id, e.target.files[0]);
+                                  if (e.target.files && e.target.files.length > 0) {
+                                    handleUploadEbookFiles(
+                                      editingProduct.id,
+                                      sku,
+                                      Array.from(e.target.files),
+                                      false
+                                    );
                                   }
+                                  e.target.value = '';
                                 }}
                               />
                             </label>
@@ -1592,15 +2256,30 @@ export default function CatalogPage() {
                                   Abrir {att.label}: {att.fileName}
                                 </a>
                               ) : att.s3Key ? (
-                                <button
+                                <div
                                   key={attIdx}
-                                  type="button"
-                                  onClick={() => handleDownloadEbook(sku.id, att.s3Key)}
-                                  className="inline-flex items-center gap-1 bg-card hover:bg-muted border border-border px-2.5 py-1 rounded text-[11px]"
+                                  className="inline-flex items-center bg-card border border-border rounded text-[11px] overflow-hidden"
                                 >
-                                  <Download className="w-3 h-3 text-purple-500" />
-                                  Baixar anexo: {att.fileName}
-                                </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDownloadEbook(sku.id, att.s3Key)}
+                                    className="inline-flex items-center gap-1 hover:bg-muted px-2.5 py-1"
+                                  >
+                                    <Download className="w-3 h-3 text-purple-500" />
+                                    Baixar anexo: {att.fileName}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleRemoveEbookComplement(editingProduct.id, sku, att.s3Key!)
+                                    }
+                                    className="px-1.5 py-1 text-muted-foreground hover:text-destructive hover:bg-destructive/10 border-l border-border"
+                                    aria-label={`Remover anexo ${att.fileName}`}
+                                    title="Remover arquivo complementar"
+                                  >
+                                    <X className="w-3 h-3" />
+                                  </button>
+                                </div>
                               ) : null
                             )}
                           </div>
@@ -1612,10 +2291,17 @@ export default function CatalogPage() {
               )}
 
               <div className="flex justify-end gap-3 pt-4 border-t border-border">
-                <Button type="button" variant="outline" onClick={() => setIsProductModalOpen(false)}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={isSavingProduct}
+                  onClick={() => setIsProductModalOpen(false)}
+                >
                   Cancelar
                 </Button>
-                <Button type="submit">Salvar Livro Completo</Button>
+                <Button type="submit" disabled={isSavingProduct}>
+                  {isSavingProduct ? 'Salvando...' : 'Salvar Livro Completo'}
+                </Button>
               </div>
             </form>
           </div>
@@ -1631,7 +2317,9 @@ export default function CatalogPage() {
             <div className="flex items-center justify-between p-6 border-b border-border">
               <h2 className="text-lg font-bold text-foreground flex items-center gap-2">
                 <Boxes className="w-5 h-5 text-purple-600" />
-                Construtor Visual de Kits & Rateio Fiscal
+                {editingKitProduct
+                  ? 'Editar Kit Virtual & Rateio Fiscal'
+                  : 'Construtor Visual de Kits & Rateio Fiscal'}
               </h2>
               <button
                 type="button"
@@ -1672,8 +2360,9 @@ export default function CatalogPage() {
                     id="kit-sku"
                     placeholder="Ex: KIT-ORIGENS-BOX"
                     value={kitForm.skuCode}
+                    disabled={Boolean(editingKitProduct)}
                     onChange={(e) => setKitForm({ ...kitForm, skuCode: e.target.value.toUpperCase() })}
-                    className="font-mono"
+                    className="font-mono disabled:opacity-70"
                   />
                 </div>
                 <div className="space-y-1">
@@ -1685,8 +2374,50 @@ export default function CatalogPage() {
                     value={kitForm.price}
                     onValueChange={(val) => {
                       setKitPriceTouched(true);
-                      setKitForm((prev) => ({ ...prev, price: val }));
-                      handleSimulateDecomposition(val, kitForm.items);
+                      if (isCustomFiscalAllocation && kitForm.items.length > 0) {
+                        const baseItems = freezeCurrentFiscalItems();
+                        let nextItems = baseItems.map((it) => {
+                          const pct = it.fiscalAllocationPercentage ?? 0;
+                          const amt = Math.round(val * (pct / 100) * 100) / 100;
+                          return {
+                            ...it,
+                            fiscalAllocatedAmount: amt,
+                          };
+                        });
+                        const sumAmt =
+                          Math.round(
+                            nextItems.reduce((acc, it) => acc + (it.fiscalAllocatedAmount ?? 0), 0) *
+                              100
+                          ) / 100;
+                        const diff = Math.round((val - sumAmt) * 100) / 100;
+                        if (diff !== 0) {
+                          let targetIdx = -1;
+                          for (let i = nextItems.length - 1; i >= 0; i--) {
+                            const curr = nextItems[i].fiscalAllocatedAmount ?? 0;
+                            if (curr + diff >= 0 && (curr > 0 || diff > 0)) {
+                              targetIdx = i;
+                              break;
+                            }
+                          }
+                          if (targetIdx >= 0) {
+                            nextItems = nextItems.map((it, idx) =>
+                              idx === targetIdx
+                                ? {
+                                    ...it,
+                                    fiscalAllocatedAmount:
+                                      Math.round(((it.fiscalAllocatedAmount ?? 0) + diff) * 100) /
+                                      100,
+                                  }
+                                : it
+                            );
+                          }
+                        }
+                        setKitForm((prev) => ({ ...prev, price: val, items: nextItems }));
+                        handleSimulateDecomposition(val, nextItems, true);
+                      } else {
+                        setKitForm((prev) => ({ ...prev, price: val }));
+                        handleSimulateDecomposition(val, kitForm.items, false);
+                      }
                     }}
                   />
                 </div>
@@ -1723,6 +2454,33 @@ export default function CatalogPage() {
                     className="font-mono"
                   />
                 </div>
+              </div>
+
+              <div className="space-y-2">
+                <div className="space-y-1">
+                  <Label htmlFor="kit-synopsis" className="text-xs">
+                    Sinopse / Descrição do Kit (opcional)
+                  </Label>
+                  <textarea
+                    id="kit-synopsis"
+                    rows={2}
+                    value={kitForm.synopsis}
+                    onChange={(e) => setKitForm({ ...kitForm, synopsis: e.target.value })}
+                    placeholder="Descrição exibida na loja para o kit..."
+                    className="flex w-full rounded-md border border-input bg-card px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-ring"
+                  />
+                </div>
+                {editingKitProduct && (
+                  <label className="inline-flex items-center gap-2 text-xs font-medium text-foreground cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={kitForm.active}
+                      onChange={(e) => setKitForm({ ...kitForm, active: e.target.checked })}
+                      className="rounded border-input"
+                    />
+                    Kit ativo na loja
+                  </label>
+                )}
               </div>
 
               {/* Saldo Virtual Disponível Calculado */}
@@ -1919,95 +2677,297 @@ export default function CatalogPage() {
                 </div>
               </div>
 
-              {/* Imagens do Kit herdadas dos itens constituintes */}
-              {kitForm.items.length > 0 && (
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-2">
+              {/* Imagens do Kit */}
+              {editingKitProduct ? (
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
                     <h4 className="text-xs font-bold text-foreground uppercase flex items-center gap-1.5">
                       <ImageIcon className="w-3.5 h-3.5 text-purple-600" />
-                      Imagens do Kit (herdadas dos itens)
+                      Imagens do Kit ({editingKitProduct.images?.length || 0})
                     </h4>
-                    <span className="text-[11px] text-muted-foreground">
-                      {kitInheritedImages.length} imagem(ns) vinculada(s)
-                    </span>
+                    <label className="cursor-pointer inline-flex items-center gap-1.5 bg-card hover:bg-muted border border-border px-2.5 py-1 rounded text-xs font-medium">
+                      <ImageIcon className="w-3.5 h-3.5 text-blue-500" />
+                      {uploadingField === 'cover'
+                        ? `Enviando (${uploadProgress.cover || 0}%)`
+                        : 'Enviar Nova Capa'}
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) => {
+                          if (e.target.files?.[0]) {
+                            handleUploadCover(
+                              editingKitProduct.id,
+                              e.target.files[0],
+                              editingKitSkuId || undefined,
+                              !(editingKitProduct.images && editingKitProduct.images.length > 0)
+                            );
+                          }
+                        }}
+                      />
+                    </label>
                   </div>
-                  {kitInheritedImages.length > 0 ? (
-                    <div className="flex flex-wrap gap-2.5 p-3 rounded-lg border border-border bg-muted/10">
-                      {kitInheritedImages.map((img, idx) => (
-                        <div key={img.imageUrl} className="relative w-14 h-20 rounded border border-border overflow-hidden bg-muted shrink-0">
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
-                            src={img.imageUrl}
-                            alt={`Imagem ${idx + 1} do kit`}
-                            className="w-full h-full object-cover"
-                          />
-                          {idx === 0 && (
-                            <span className="absolute bottom-0 inset-x-0 bg-purple-600/90 text-white text-[9px] font-semibold text-center py-0.5">
-                              Capa
-                            </span>
-                          )}
+                  {editingKitProduct.images && editingKitProduct.images.length > 0 ? (
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                      {editingKitProduct.images.map((img) => (
+                        <div
+                          key={img.id}
+                          className="border border-border rounded-lg p-2 bg-muted/20 flex flex-col gap-2"
+                        >
+                          <div className="aspect-[3/4] rounded overflow-hidden bg-white dark:bg-zinc-900 border border-border flex items-center justify-center">
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                              src={img.imageUrl}
+                              alt={editingKitProduct.title}
+                              className="w-full h-full object-contain"
+                            />
+                          </div>
+                          <div className="flex items-center justify-between gap-1">
+                            {img.primary ? (
+                              <Badge variant="secondary" className="text-[10px] py-0 px-1.5">
+                                Capa
+                              </Badge>
+                            ) : (
+                              <span className="text-[10px] text-muted-foreground">
+                                #{img.displayOrder}
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteImage(editingKitProduct.id, img.id)}
+                              className="text-destructive hover:bg-destructive/10 p-1 rounded"
+                              title="Remover imagem"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
                         </div>
                       ))}
                     </div>
                   ) : (
-                    <p className="text-xs text-muted-foreground italic">
-                      Nenhum dos itens selecionados possui imagem cadastrada ainda.
-                    </p>
+                    <div className="space-y-2">
+                      <p className="text-xs text-muted-foreground italic">
+                        Nenhuma imagem própria vinculada. As imagens dos itens abaixo serão vinculadas automaticamente ao salvar:
+                      </p>
+                      {kitInheritedImages.length > 0 && (
+                        <div className="flex flex-wrap gap-2.5 p-3 rounded-lg border border-border bg-muted/10">
+                          {kitInheritedImages.map((img, idx) => (
+                            <div
+                              key={img.imageUrl}
+                              className="relative w-14 h-20 rounded border border-border overflow-hidden bg-muted shrink-0"
+                            >
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img
+                                src={img.imageUrl}
+                                alt={`Imagem ${idx + 1} do kit`}
+                                className="w-full h-full object-cover"
+                              />
+                              {idx === 0 && (
+                                <span className="absolute bottom-0 inset-x-0 bg-purple-600/90 text-white text-[9px] font-semibold text-center py-0.5">
+                                  Capa
+                                </span>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                   )}
                 </div>
+              ) : (
+                kitForm.items.length > 0 && (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <h4 className="text-xs font-bold text-foreground uppercase flex items-center gap-1.5">
+                        <ImageIcon className="w-3.5 h-3.5 text-purple-600" />
+                        Imagens do Kit (herdadas dos itens)
+                      </h4>
+                      <span className="text-[11px] text-muted-foreground">
+                        {kitInheritedImages.length} imagem(ns) vinculada(s)
+                      </span>
+                    </div>
+                    {kitInheritedImages.length > 0 ? (
+                      <div className="flex flex-wrap gap-2.5 p-3 rounded-lg border border-border bg-muted/10">
+                        {kitInheritedImages.map((img, idx) => (
+                          <div key={img.imageUrl} className="relative w-14 h-20 rounded border border-border overflow-hidden bg-muted shrink-0">
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                              src={img.imageUrl}
+                              alt={`Imagem ${idx + 1} do kit`}
+                              className="w-full h-full object-cover"
+                            />
+                            {idx === 0 && (
+                              <span className="absolute bottom-0 inset-x-0 bg-purple-600/90 text-white text-[9px] font-semibold text-center py-0.5">
+                                Capa
+                              </span>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-xs text-muted-foreground italic">
+                        Nenhum dos itens selecionados possui imagem cadastrada ainda.
+                      </p>
+                    )}
+                  </div>
+                )
               )}
 
-              {/* Card de Decomposição Fiscal com Rateio de Centavos */}
-              {fiscalDecomp && fiscalDecomp.items.length > 0 && (
-                <Card className="border-border">
-                  <CardHeader className="p-4 pb-2">
-                    <div className="flex items-center justify-between">
-                      <CardTitle className="text-sm flex items-center gap-2">
-                        <Calculator className="w-4 h-4 text-primary" />
-                        Decomposição Fiscal para Emissão de NF-e 55
-                      </CardTitle>
-                      <Badge variant="outline" className="text-[10px]">
-                        Rateio de Centavos Ajustado
-                      </Badge>
-                    </div>
-                    <CardDescription className="text-xs">
-                      Rateio proporcional do valor faturado ({formatCurrencyBRL(kitForm.price)}) com ajuste de centavos
-                    </CardDescription>
-                  </CardHeader>
-                  <CardContent className="p-4 pt-1">
-                    <div className="border border-border rounded-lg overflow-hidden text-xs">
-                      <table className="w-full text-left">
-                        <thead className="bg-muted/60 text-muted-foreground">
-                          <tr>
-                            <th className="p-2.5">Item Faturado</th>
-                            <th className="p-2.5">NCM</th>
-                            <th className="p-2.5">Proporção</th>
-                            <th className="p-2.5">Valor Rateado</th>
-                            <th className="p-2.5">Ajuste Centavos</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-border">
-                          {fiscalDecomp.items.map((it) => (
-                            <tr key={it.skuId}>
-                              <td className="p-2.5 font-medium">{it.title}</td>
-                              <td className="p-2.5 font-mono">{it.ncm}</td>
-                              <td className="p-2.5">{(it.unitProportion * 100).toFixed(1)}%</td>
-                              <td className="p-2.5 font-semibold text-primary">
-                                {formatCurrencyBRL(it.calculatedTotal)}
+              {/* Card de Decomposição Fiscal com Rateio Editável */}
+              {fiscalDecomp && fiscalDecomp.items.length > 0 && (() => {
+                const totalAllocated =
+                  Math.round(
+                    fiscalDecomp.items.reduce((acc, it) => acc + it.calculatedTotal, 0) * 100
+                  ) / 100;
+                const totalPercent =
+                  Math.round(
+                    fiscalDecomp.items.reduce((acc, it) => acc + it.unitProportion * 100, 0) * 10
+                  ) / 10;
+                const difference = Math.round((kitForm.price - totalAllocated) * 100) / 100;
+                const isBalanced = Math.abs(difference) < 0.005;
+
+                return (
+                  <Card className="border-border">
+                    <CardHeader className="p-4 pb-2 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <CardTitle className="text-sm flex items-center gap-2">
+                            <Calculator className="w-4 h-4 text-primary" />
+                            Decomposição Fiscal para Emissão de NF-e 55
+                          </CardTitle>
+                          <Badge
+                            variant={isCustomFiscalAllocation ? 'secondary' : 'outline'}
+                            className="text-[10px]"
+                          >
+                            {isCustomFiscalAllocation ? 'Rateio Manual' : 'Rateio Automático'}
+                          </Badge>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="h-7 px-2.5 text-[11px]"
+                            onClick={handleDistributeFiscalEqually}
+                          >
+                            Distribuir igualmente
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="h-7 px-2.5 text-[11px]"
+                            onClick={handleResetFiscalAuto}
+                          >
+                            Rateio automático
+                          </Button>
+                        </div>
+                      </div>
+                      <CardDescription className="text-xs">
+                        Edite a proporção (%) ou o valor rateado de cada item para fechar o valor faturado ({formatCurrencyBRL(kitForm.price)}).
+                      </CardDescription>
+                    </CardHeader>
+                    <CardContent className="p-4 pt-1">
+                      <div className="border border-border rounded-lg overflow-x-auto text-xs">
+                        <table className="w-full text-left">
+                          <thead className="bg-muted/60 text-muted-foreground">
+                            <tr>
+                              <th className="p-2.5">Item Faturado</th>
+                              <th className="p-2.5">NCM</th>
+                              <th className="p-2.5 w-28">Proporção (%)</th>
+                              <th className="p-2.5 w-36">Valor Rateado</th>
+                              <th className="p-2.5">Ajuste</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-border">
+                            {fiscalDecomp.items.map((it) => {
+                              const itemForm = kitForm.items.find((k) => k.skuId === it.skuId);
+                              const pctValue =
+                                isCustomFiscalAllocation &&
+                                itemForm?.fiscalAllocationPercentage !== undefined
+                                  ? itemForm.fiscalAllocationPercentage
+                                  : Math.round(it.unitProportion * 1000) / 10;
+                              return (
+                                <tr key={it.skuId}>
+                                  <td className="p-2.5 font-medium">{it.title}</td>
+                                  <td className="p-2.5 font-mono">{it.ncm}</td>
+                                  <td className="p-2.5">
+                                    <Input
+                                      type="number"
+                                      min={0}
+                                      max={100}
+                                      step="0.1"
+                                      aria-label={`Proporção fiscal de ${it.title}`}
+                                      value={pctValue}
+                                      onChange={(e) =>
+                                        handleUpdateFiscalProportion(
+                                          it.skuId,
+                                          parseFloat(e.target.value) || 0
+                                        )
+                                      }
+                                      className="h-8 w-24 text-xs text-right font-mono"
+                                    />
+                                  </td>
+                                  <td className="p-2.5">
+                                    <CurrencyInput
+                                      aria-label={`Valor rateado de ${it.title}`}
+                                      value={it.calculatedTotal}
+                                      onValueChange={(val) =>
+                                        handleUpdateFiscalAmount(it.skuId, val)
+                                      }
+                                      className="h-8 min-w-[110px] text-xs text-right font-semibold text-primary"
+                                    />
+                                  </td>
+                                  <td className="p-2.5 font-mono text-[11px]">
+                                    {it.roundingAdjustmentCents !== 0
+                                      ? `${it.roundingAdjustmentCents > 0 ? '+' : ''}${it.roundingAdjustmentCents}¢`
+                                      : '0¢'}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                          <tfoot className="bg-muted/40 border-t border-border">
+                            <tr>
+                              <td colSpan={2} className="p-2.5 text-right font-semibold text-foreground">
+                                Total Rateado:
                               </td>
-                              <td className="p-2.5 font-mono text-[11px]">
-                                {it.roundingAdjustmentCents !== 0
-                                  ? `${it.roundingAdjustmentCents > 0 ? '+' : ''}${it.roundingAdjustmentCents}¢`
-                                  : '0¢'}
+                              <td className="p-2.5 text-right font-mono font-semibold text-foreground">
+                                {totalPercent.toFixed(1)}%
+                              </td>
+                              <td className="p-2.5 text-right font-bold text-primary">
+                                {formatCurrencyBRL(totalAllocated)}
+                              </td>
+                              <td className="p-2.5">
+                                {isBalanced ? (
+                                  <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+                                    <CheckCircle2 className="w-3.5 h-3.5" />
+                                    Fechado
+                                  </span>
+                                ) : (
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    <span className="text-[11px] font-medium text-amber-600 dark:text-amber-400">
+                                      Dif: {difference > 0 ? '+' : ''}
+                                      {formatCurrencyBRL(difference)}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={handleReconcileFiscalDifference}
+                                      className="text-[11px] font-semibold text-primary hover:underline"
+                                    >
+                                      Ajustar diferença
+                                    </button>
+                                  </div>
+                                )}
                               </td>
                             </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </CardContent>
-                </Card>
-              )}
+                          </tfoot>
+                        </table>
+                      </div>
+                    </CardContent>
+                  </Card>
+                );
+              })()}
 
               <div className="flex justify-end gap-3 pt-4 border-t border-border">
                 <Button
@@ -2030,7 +2990,7 @@ export default function CatalogPage() {
                   }
                   onClick={handleSaveKit}
                 >
-                  Salvar Kit Virtual
+                  {editingKitProduct ? 'Salvar Alterações do Kit' : 'Salvar Kit Virtual'}
                 </Button>
               </div>
             </div>

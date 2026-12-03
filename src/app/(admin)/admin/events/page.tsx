@@ -6,6 +6,7 @@ import { fairEventsApi } from '@/lib/api/events';
 import { stockApi } from '@/lib/api/stock';
 import { catalogApi } from '@/lib/api/catalog';
 import { formatCurrencyBRL } from '@/lib/utils/formatters';
+import { enrichStockMapWithBundles } from '@/lib/utils/catalogHelpers';
 import { saveEventPrices } from '@/lib/utils/eventPricing';
 import { exportFairEventCsv, openPrintableFairEventReport } from '@/lib/utils/eventReportPrint';
 import type {
@@ -302,7 +303,7 @@ export default function EventsAdminPage() {
     stockApi
       .getCompanyAvailableStock(createForm.originCompanyId)
       .then((map) => {
-        if (active) setOriginStockMap(map);
+        if (active) setOriginStockMap(enrichStockMapWithBundles(map, products));
       })
       .catch(() => {
         if (active) setOriginStockMap({});
@@ -310,7 +311,7 @@ export default function EventsAdminPage() {
     return () => {
       active = false;
     };
-  }, [isCreateOpen, createForm.originCompanyId]);
+  }, [isCreateOpen, createForm.originCompanyId, products]);
 
   const handleOpenCreateModal = () => {
     setErrorBanner(null);
@@ -402,6 +403,7 @@ export default function EventsAdminPage() {
       if (createForm.items.length > 0 && createForm.originCompanyId) {
         const fresh = await stockApi
           .getCompanyAvailableStock(createForm.originCompanyId)
+          .then((map) => enrichStockMapWithBundles(map, products))
           .catch(() => originStockMap);
         setOriginStockMap(fresh);
         const errs: Record<string, string> = {};

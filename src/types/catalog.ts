@@ -39,6 +39,12 @@ export interface BundleItemResponse {
   quantity: number;
   bundleType: BundleType;
   discountPercentage?: number;
+  fiscalAllocationPercentage?: number;
+  fiscalAllocatedAmount?: number;
+  itemProductId?: string;
+  itemProductSlug?: string;
+  itemCoverUrl?: string;
+  itemPromotionalPrice?: number;
 }
 
 export interface SkuDimensions {
@@ -145,6 +151,8 @@ export interface KitConstituentItem {
   ncm?: string;
   coverUrl?: string;
   images?: Array<{ imageUrl: string; s3Key?: string }>;
+  fiscalAllocationPercentage?: number;
+  fiscalAllocatedAmount?: number;
 }
 
 export interface KitVirtualStock {

@@ -447,6 +447,21 @@ function StoreCatalogContent() {
                 (att) => att.kind === 'PREVIEW_PDF' && att.url
               );
               const stock = primarySku ? resolveSkuAvailableStock(primarySku, undefined, products) : 0;
+              const bundleItems = primarySku?.bundleItems || [];
+              const isKit =
+                book.productType === 'BUNDLE' ||
+                Boolean(primarySku?.isBundle) ||
+                bundleItems.length > 0;
+              const kitItemTitles = bundleItems.map((bi) => {
+                if (bi.itemTitle && !bi.itemTitle.startsWith('Componente ')) {
+                  return bi.quantity > 1 ? `${bi.quantity}x ${bi.itemTitle}` : bi.itemTitle;
+                }
+                const matchedProd = products.find((p) =>
+                  p.skus?.some((s) => s.id === bi.itemSkuId)
+                );
+                const name = matchedProd?.title || bi.itemTitle || bi.itemSkuCode;
+                return bi.quantity > 1 ? `${bi.quantity}x ${name}` : name;
+              });
 
               return (
                 <Card key={book.id} className="overflow-hidden hover:shadow-md transition-shadow flex flex-col">
@@ -464,6 +479,11 @@ function StoreCatalogContent() {
                       />
                     ) : (
                       <BookOpen className="w-12 h-12 opacity-40" />
+                    )}
+                    {isKit && (
+                      <Badge className="absolute top-2.5 left-2.5 bg-purple-600 hover:bg-purple-600 text-white text-[10px]">
+                        Kit
+                      </Badge>
                     )}
                     {hasPromo && (
                       <Badge className="absolute top-2.5 right-2.5 bg-amber-500 hover:bg-amber-500 text-white text-[10px]">
@@ -491,6 +511,12 @@ function StoreCatalogContent() {
                       </CardTitle>
                     </Link>
                     <CardDescription className="text-xs line-clamp-1">{authorNames}</CardDescription>
+                    {kitItemTitles.length > 0 && (
+                      <p className="text-[11px] text-muted-foreground line-clamp-2 mt-1">
+                        <span className="font-medium text-foreground">Fazem parte deste kit:</span>{' '}
+                        {kitItemTitles.join(', ')}
+                      </p>
+                    )}
                   </CardHeader>
 
                   <CardContent className="p-4 pt-2 flex items-center justify-between gap-2 border-t border-border mt-auto">
