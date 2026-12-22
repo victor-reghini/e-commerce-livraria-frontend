@@ -7,6 +7,13 @@ e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ---
 
+## [Não lançado] - 2026-12-22
+
+### Corrigido
+- **Loja (`/store`)**: aviso de erro de hidratação do Next.js. `suppressHydrationWarning` em `<html>` e `<body>` (`src/app/layout.tsx`), pois extensões do navegador e o tema do tenant (`applyBrandColors`) alteram atributos antes da hidratação. Não reproduzido em dev; se persistir, enviar o texto completo do console.
+
+---
+
 ## [1.5.1] - 2026-12-02
 
 ### Adicionado

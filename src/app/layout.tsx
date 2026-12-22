@@ -14,8 +14,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="pt-BR">
-      <body className="antialiased selection:bg-primary/20 selection:text-primary">
+    <html lang="pt-BR" suppressHydrationWarning>
+      <body suppressHydrationWarning className="antialiased selection:bg-primary/20 selection:text-primary">
         <Providers>{children}</Providers>
       </body>
     </html>
