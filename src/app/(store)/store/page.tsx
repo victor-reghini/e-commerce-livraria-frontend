@@ -7,7 +7,6 @@ import { ecommerceApi } from '@/lib/api/ecommerce';
 import { taxonomyApi } from '@/lib/api/taxonomy';
 import { settingsApi } from '@/lib/api/settings';
 import { useCartStore } from '@/lib/stores/cartStore';
-import { useAuthStore } from '@/lib/stores/authStore';
 import { useBrowsingHistoryStore } from '@/lib/stores/browsingHistoryStore';
 import { BookCarouselShelf } from '@/components/store/BookCarouselShelf';
 import { formatCurrencyBRL } from '@/lib/utils/formatters';
@@ -41,7 +40,6 @@ function StoreCatalogContent() {
   const resolvedInitialTab: QuickTab =
     initialTabParam === 'PROMOS' || initialTabParam === 'EBOOKS' ? initialTabParam : 'ALL';
 
-  const { user } = useAuthStore();
   const { addItem } = useCartStore();
   const {
     items: historyItems,
@@ -168,8 +166,7 @@ function StoreCatalogContent() {
         catalogPrice: hasPromo ? sku.price : undefined,
         maxStock: isEbook ? 99 : Math.max(1, resolvedStock || 0),
         isEbook,
-      },
-      user?.id
+      }
     );
   };
 

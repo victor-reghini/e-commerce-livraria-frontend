@@ -4,7 +4,6 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCartStore } from '@/lib/stores/cartStore';
-import { useAuthStore } from '@/lib/stores/authStore';
 import { formatCEP, formatCurrencyBRL } from '@/lib/utils/formatters';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -22,7 +21,6 @@ import {
 
 export function CartDrawer() {
   const router = useRouter();
-  const { user } = useAuthStore();
   const {
     items,
     isDrawerOpen,
@@ -49,7 +47,7 @@ export function CartDrawer() {
 
   const handleCalculateShipping = async (e: React.FormEvent) => {
     e.preventDefault();
-    await calculateShipping(zipInput, user?.id);
+    await calculateShipping(zipInput);
   };
 
   const handleCheckout = () => {
@@ -144,7 +142,7 @@ export function CartDrawer() {
                         </div>
                         <button
                           type="button"
-                          onClick={() => removeItem(item.skuId, user?.id)}
+                          onClick={() => removeItem(item.skuId)}
                           className="text-muted-foreground hover:text-destructive p-1"
                           title="Remover item"
                         >
@@ -156,7 +154,7 @@ export function CartDrawer() {
                         <div className="flex items-center border border-border rounded-md bg-card">
                           <button
                             type="button"
-                            onClick={() => updateQuantity(item.skuId, item.quantity - 1, user?.id)}
+                            onClick={() => updateQuantity(item.skuId, item.quantity - 1)}
                             className="px-2 py-1 hover:bg-muted text-foreground"
                             aria-label="Diminuir quantidade"
                           >
@@ -165,7 +163,7 @@ export function CartDrawer() {
                           <span className="px-2.5 text-xs font-semibold">{item.quantity}</span>
                           <button
                             type="button"
-                            onClick={() => updateQuantity(item.skuId, item.quantity + 1, user?.id)}
+                            onClick={() => updateQuantity(item.skuId, item.quantity + 1)}
                             className="px-2 py-1 hover:bg-muted text-foreground"
                             aria-label="Aumentar quantidade"
                           >

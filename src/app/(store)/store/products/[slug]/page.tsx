@@ -6,7 +6,6 @@ import { useParams, useRouter } from 'next/navigation';
 import { ecommerceApi } from '@/lib/api/ecommerce';
 import { catalogApi } from '@/lib/api/catalog';
 import { useCartStore } from '@/lib/stores/cartStore';
-import { useAuthStore } from '@/lib/stores/authStore';
 import { useBrowsingHistoryStore } from '@/lib/stores/browsingHistoryStore';
 import {
   BookCarouselShelf,
@@ -43,7 +42,6 @@ export default function ProductDetailPage() {
   const router = useRouter();
   const slug = String(params?.slug || '');
 
-  const { user } = useAuthStore();
   const { addItem, calculateShipping, shippingQuotes, shippingZip, isLoading: shippingLoading } =
     useCartStore();
   const {
@@ -355,8 +353,7 @@ export default function ProductDetailPage() {
         catalogPrice: hasPromo ? regularPrice : undefined,
         maxStock: isEbook ? 99 : Math.max(1, availableStock),
         isEbook,
-      },
-      user?.id
+      }
     );
     if (goToCheckout) {
       router.push('/store/checkout');
@@ -366,9 +363,7 @@ export default function ProductDetailPage() {
   const handleSimulateShipping = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedSku) return;
-    // Garante que haja ao menos 1 item para cotar o peso/frete
-    await ecommerceApi.addCartItem(selectedSku.id, 1, useCartStore.getState().sessionId, user?.id).catch(() => {});
-    await calculateShipping(zipInput, user?.id);
+    await calculateShipping(zipInput, selectedSku.id);
   };
 
   return (

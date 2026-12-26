@@ -42,7 +42,7 @@ export default function CustomerAccountPage() {
     setAuthRequired(false);
     try {
       const [ordersRes, productsRes] = await Promise.all([
-        ecommerceApi.listOrders(0, 50).catch((err) => {
+        ecommerceApi.listMyOrders(0, 50).catch((err) => {
           const st = err?.response?.status;
           if (st === 401 || st === 403) setAuthRequired(true);
           return [] as Order[];

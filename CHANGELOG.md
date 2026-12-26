@@ -10,6 +10,9 @@ e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ## [Não lançado] - 2026-12-22
 
 ### Corrigido
+- **Carrinho e checkout (26/12)**: o dono do carrinho e do pedido passa a ser o usuário do login (token); o frontend não envia mais `customerId`.
+- **Quantidades no checkout (26/12)**: o carrinho do servidor é igualado ao da tela antes de cotar frete e de cobrar. Antes os itens eram somados de novo e a compra podia sair com a quantidade dobrada; a simulação de frete na página do produto também deixava 1 unidade escondida no carrinho. Se não for possível igualar, a compra não é finalizada.
+- **Meus Pedidos (26/12)**: mostra só as compras de quem está logado, inclusive para a equipe (`GET /ecommerce/orders?mine=true`); a gestão de todos os pedidos continua em `/admin/orders`.
 - **Loja (`/store`)**: aviso de erro de hidratação do Next.js. `suppressHydrationWarning` em `<html>` e `<body>` (`src/app/layout.tsx`), pois extensões do navegador e o tema do tenant (`applyBrandColors`) alteram atributos antes da hidratação. Não reproduzido em dev; se persistir, enviar o texto completo do console.
 
 ---
