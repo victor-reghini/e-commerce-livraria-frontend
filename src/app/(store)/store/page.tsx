@@ -10,7 +10,7 @@ import { useCartStore } from '@/lib/stores/cartStore';
 import { useBrowsingHistoryStore } from '@/lib/stores/browsingHistoryStore';
 import { BookCarouselShelf } from '@/components/store/BookCarouselShelf';
 import { formatCurrencyBRL } from '@/lib/utils/formatters';
-import { resolveSkuAvailableStock } from '@/lib/utils/catalogHelpers';
+import { defaultSku, resolveSkuAvailableStock } from '@/lib/utils/catalogHelpers';
 import type { Category, Product } from '@/types/catalog';
 import type { StoreBanner } from '@/types/settings';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
@@ -140,7 +140,7 @@ function StoreCatalogContent() {
   } = usePagination(visibleProducts, 16);
 
   const handleAddProduct = async (book: Product) => {
-    const sku = book.skus?.[0];
+    const sku = defaultSku(book);
     if (!sku) return;
     const cover = book.coverUrl || sku.coverUrl;
     const hasPromo =
@@ -424,7 +424,7 @@ function StoreCatalogContent() {
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
             {paginatedProducts.map((book) => {
-              const primarySku = book.skus?.[0];
+              const primarySku = defaultSku(book);
               const coverUrl = book.coverUrl || primarySku?.coverUrl;
               const authorNames =
                 (book.authors || [])

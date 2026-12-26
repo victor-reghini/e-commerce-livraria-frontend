@@ -9,6 +9,7 @@ import { useCartStore } from '@/lib/stores/cartStore';
 import { ecommerceApi } from '@/lib/api/ecommerce';
 import { settingsApi } from '@/lib/api/settings';
 import { formatCurrencyBRL } from '@/lib/utils/formatters';
+import { defaultSku } from '@/lib/utils/catalogHelpers';
 import type { Product } from '@/types/catalog';
 import type { PublicStoreConfig } from '@/types/settings';
 import { CartDrawer } from '@/components/store/CartDrawer';
@@ -162,7 +163,7 @@ export default function StoreLayout({ children }: { children: React.ReactNode })
                 ) : (
                   <div className="divide-y divide-border max-h-80 overflow-y-auto">
                     {suggestions.map((prod) => {
-                      const sku = prod.skus?.[0];
+                      const sku = defaultSku(prod);
                       const cover = prod.coverUrl || sku?.coverUrl;
                       const price =
                         sku?.promotionalPrice && sku.promotionalPrice > 0 && sku.promotionalPrice < sku.price
