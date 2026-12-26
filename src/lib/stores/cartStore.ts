@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import { ecommerceApi } from '../api/ecommerce';
 import { generateUUID } from '../utils/formatters';
-import type { ShippingQuote } from '@/types/ecommerce';
+import type { CartResponse, ShippingQuote } from '@/types/ecommerce';
 
 export interface LocalCartItem {
   skuId: string;
@@ -23,19 +23,38 @@ export interface LocalCartItem {
  * Deixa o carrinho do servidor igual ao que o cliente vê na tela. É ele que vale na cotação de frete e na cobrança:
  * por isso define as quantidades (não soma) e remove o que não está na tela, e qualquer falha é repassada a quem chamou.
  */
-async function mirrorCartOnServer(sessionId: string, items: Pick<LocalCartItem, 'skuId' | 'quantity'>[]): Promise<void> {
-  const remote = await ecommerceApi.getCart(sessionId);
+async function mirrorCartOnServer(sessionId: string, items: Pick<LocalCartItem, 'skuId' | 'quantity'>[]): Promise<CartResponse> {
+  let remote = await ecommerceApi.getCart(sessionId);
   const wanted = new Set(items.map((i) => i.skuId));
   for (const r of remote.items) {
-    if (!wanted.has(r.skuId)) await ecommerceApi.removeCartItem(r.skuId, sessionId);
+    if (!wanted.has(r.skuId)) remote = await ecommerceApi.removeCartItem(r.skuId, sessionId);
   }
   const remoteQty = new Map(remote.items.map((r) => [r.skuId, r.quantity]));
   for (const item of items) {
     const current = remoteQty.get(item.skuId);
-    if (current === undefined) await ecommerceApi.addCartItem(item.skuId, item.quantity, sessionId);
-    else if (current !== item.quantity) await ecommerceApi.updateCartItem(item.skuId, item.quantity, sessionId);
+    if (current === undefined) remote = await ecommerceApi.addCartItem(item.skuId, item.quantity, sessionId);
+    else if (current !== item.quantity) remote = await ecommerceApi.updateCartItem(item.skuId, item.quantity, sessionId);
   }
+  return remote;
 }
+
+// Uma alteração por vez no carrinho do servidor: em paralelo, uma soma e uma sincronização poderiam duplicar itens.
+let cartQueue: Promise<unknown> = Promise.resolve();
+function inCartQueue<T>(operation: () => Promise<T>): Promise<T> {
+  const result = cartQueue.then(operation, operation);
+  cartQueue = result.catch(() => undefined);
+  return result;
+}
+
+/** Itens e quantidades (sem preço): quando muda, a cotação de frete anterior deixa de valer. */
+export const cartSignature = (items: Pick<LocalCartItem, 'skuId' | 'quantity'>[]): string =>
+  items.map((i) => `${i.skuId}:${i.quantity}`).join('|');
+
+export const cartSubtotal = (items: Pick<LocalCartItem, 'unitPrice' | 'quantity'>[]): number =>
+  items.reduce((acc, i) => acc + i.unitPrice * i.quantity, 0);
+
+export const sameShipping = (a: ShippingQuote | null, b: ShippingQuote | null): boolean =>
+  !!a && !!b && a.carrier === b.carrier && a.service === b.service;
 
 interface CartState {
   sessionId: string;
@@ -53,9 +72,11 @@ interface CartState {
   updateQuantity: (skuId: string, quantity: number) => Promise<void>;
   removeItem: (skuId: string) => Promise<void>;
   clearCart: () => Promise<void>;
-  /** Iguala o carrinho do servidor ao da tela; lança erro se não conseguir (não finalize a compra nesse caso). */
-  syncWithServer: () => Promise<void>;
-  /** previewSkuId: inclui 1 unidade desse SKU na cotação (página do produto) sem colocá-lo no carrinho da tela. */
+  /**
+   * Cota o frete do carrinho atual e atualiza os preços dos itens com os do servidor, que são os cobrados. Mantém a
+   * opção escolhida, se ainda existir. Em caso de falha devolve lista vazia e preenche `error`.
+   * previewSkuId (página do produto): cota com 1 unidade desse SKU, sem alterar o carrinho nem a cotação da tela.
+   */
   calculateShipping: (zip: string, previewSkuId?: string) => Promise<ShippingQuote[]>;
   selectShipping: (quote: ShippingQuote | null) => void;
 }
@@ -89,10 +110,10 @@ export const useCartStore = create<CartState>()(
             )
           : [...items, { ...incoming, quantity: nextQty }];
 
-        set({ items: nextItems, isDrawerOpen: true, error: null });
+        set({ items: nextItems, isDrawerOpen: true, error: null, shippingQuotes: [] });
 
         try {
-          await ecommerceApi.addCartItem(incoming.skuId, qtyToAdd, sessionId);
+          await inCartQueue(() => ecommerceApi.addCartItem(incoming.skuId, qtyToAdd, sessionId));
         } catch {
           // Mantém item no estado local caso o backend esteja indisponível
         }
@@ -108,11 +129,12 @@ export const useCartStore = create<CartState>()(
         const clamped = Math.min(target?.maxStock ?? 999, quantity);
         set({
           items: items.map((i) => (i.skuId === skuId ? { ...i, quantity: clamped } : i)),
+          shippingQuotes: [],
           error: null,
         });
 
         try {
-          await ecommerceApi.updateCartItem(skuId, clamped, sessionId);
+          await inCartQueue(() => ecommerceApi.updateCartItem(skuId, clamped, sessionId));
         } catch {
           // Estado local preservado
         }
@@ -123,13 +145,13 @@ export const useCartStore = create<CartState>()(
         const remaining = items.filter((i) => i.skuId !== skuId);
         set({
           items: remaining,
-          shippingQuotes: remaining.length === 0 ? [] : get().shippingQuotes,
+          shippingQuotes: [],
           selectedShipping: remaining.length === 0 ? null : get().selectedShipping,
           error: null,
         });
 
         try {
-          await ecommerceApi.removeCartItem(skuId, sessionId);
+          await inCartQueue(() => ecommerceApi.removeCartItem(skuId, sessionId));
         } catch {
           // Estado local preservado
         }
@@ -144,19 +166,9 @@ export const useCartStore = create<CartState>()(
           error: null,
         });
         try {
-          await ecommerceApi.clearCart(sessionId);
+          await inCartQueue(() => ecommerceApi.clearCart(sessionId));
         } catch {
           // Ignora falha de rede após limpar localmente
-        }
-      },
-
-      syncWithServer: async () => {
-        const { sessionId, items } = get();
-        set({ isLoading: true, error: null });
-        try {
-          await mirrorCartOnServer(sessionId, items);
-        } finally {
-          set({ isLoading: false });
         }
       },
 
@@ -173,16 +185,25 @@ export const useCartStore = create<CartState>()(
             previewSkuId && !items.some((i) => i.skuId === previewSkuId)
               ? [{ skuId: previewSkuId, quantity: 1 }]
               : [];
-          await mirrorCartOnServer(sessionId, [...items, ...preview]);
-          const quotes = await ecommerceApi.calculateShipping({
-            destinationZip: cleanZip,
-            sessionId,
+          const { cart, quotes } = await inCartQueue(async () => {
+            const synced = await mirrorCartOnServer(sessionId, [...items, ...preview]);
+            const result = await ecommerceApi.calculateShipping({ destinationZip: cleanZip, sessionId });
+            return { cart: synced, quotes: Array.isArray(result) ? result : [] };
           });
-          const validQuotes = Array.isArray(quotes) ? quotes.filter((q) => q.available) : [];
-          set({
-            shippingQuotes: quotes,
-            selectedShipping: validQuotes[0] || quotes[0] || null,
-          });
+          // O carrinho mudou durante a cotação: ela já não vale
+          if (cartSignature(get().items) !== cartSignature(items)) {
+            return get().calculateShipping(zip, previewSkuId);
+          }
+          const serverPrice = new Map(cart.items.map((i) => [i.skuId, i.unitPrice]));
+          set({ items: get().items.map((i) => ({ ...i, unitPrice: serverPrice.get(i.skuId) ?? i.unitPrice })) });
+          if (preview.length === 0) {
+            const available = quotes.filter((q) => q.available);
+            const previous = get().selectedShipping;
+            set({
+              shippingQuotes: quotes,
+              selectedShipping: available.find((q) => sameShipping(q, previous)) || available[0] || null,
+            });
+          }
           return quotes;
         } catch (err: unknown) {
           const msg =

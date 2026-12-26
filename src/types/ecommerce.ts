@@ -86,6 +86,8 @@ export interface CheckoutRequest {
   installments?: number;
   cardToken?: string;
   notes?: string;
+  /** Total mostrado ao cliente; a API recusa a compra se o valor atual for outro. */
+  expectedTotal?: number;
 }
 
 export interface OrderItem {

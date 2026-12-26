@@ -18,6 +18,7 @@ import {
   extractPreviewLinksFromCatalogingSheet,
 } from '@/lib/utils/catalogHelpers';
 import type { Product, Sku } from '@/types/catalog';
+import type { ShippingQuote } from '@/types/ecommerce';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -42,7 +43,7 @@ export default function ProductDetailPage() {
   const router = useRouter();
   const slug = String(params?.slug || '');
 
-  const { addItem, calculateShipping, shippingQuotes, shippingZip, isLoading: shippingLoading } =
+  const { addItem, calculateShipping, shippingZip, isLoading: shippingLoading } =
     useCartStore();
   const {
     items: historyItems,
@@ -70,6 +71,7 @@ export default function ProductDetailPage() {
   const [relatedBooks, setRelatedBooks] = useState<CarouselBookItem[]>([]);
   const [loadingRelated, setLoadingRelated] = useState(false);
   const [zipInput, setZipInput] = useState(shippingZip || '');
+  const [previewQuotes, setPreviewQuotes] = useState<ShippingQuote[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -363,7 +365,7 @@ export default function ProductDetailPage() {
   const handleSimulateShipping = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedSku) return;
-    await calculateShipping(zipInput, selectedSku.id);
+    setPreviewQuotes(await calculateShipping(zipInput, selectedSku.id));
   };
 
   return (
@@ -465,6 +467,7 @@ export default function ProductDetailPage() {
                       type="button"
                       onClick={() => {
                         setSelectedSku(sku);
+                        setPreviewQuotes([]);
                         if (sku.coverUrl) setSelectedImageUrl(sku.coverUrl);
                       }}
                       className={`px-3.5 py-2 rounded-xl border text-left text-xs transition-all ${
@@ -695,9 +698,9 @@ export default function ProductDetailPage() {
                     Simular
                   </Button>
                 </form>
-                {shippingQuotes.length > 0 && (
+                {previewQuotes.length > 0 && (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    {shippingQuotes
+                    {previewQuotes
                       .filter((q) => q.available)
                       .map((q) => (
                         <div
