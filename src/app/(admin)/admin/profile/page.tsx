@@ -30,7 +30,7 @@ const profileSchema = z.object({
 type ProfileFormData = z.infer<typeof profileSchema>;
 
 export default function ProfilePage() {
-  const { user, setUser } = useAuthStore();
+  const { user, setUser, logout } = useAuthStore();
   const [isLoading, setIsLoading] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -83,17 +83,23 @@ export default function ProfilePage() {
     setErrorMessage(null);
 
     try {
-      const updated = await usersApi.updateUser(user.id, {
-        name: data.name,
-        email: data.email,
-        role: user.role,
-      });
+      // Só administradores alteram nome e e-mail; trocar a própria senha é permitido a todos
+      const profileChanged = data.name !== user.name || data.email !== user.email;
+      const updated = profileChanged
+        ? await usersApi.updateUser(user.id, { name: data.name, email: data.email, role: user.role })
+        : user;
 
       if (data.newPassword && data.currentPassword) {
         await usersApi.changePassword(user.id, {
           oldPassword: data.currentPassword,
           newPassword: data.newPassword,
         });
+        // A sessão já foi encerrada no servidor: qualquer nova chamada levaria ao login antes do aviso
+        setSuccessMessage(
+          'Senha alterada! Todos os aparelhos foram desconectados; entre de novo com a senha nova.'
+        );
+        setTimeout(logout, 3000);
+        return;
       }
 
       setUser({
@@ -106,11 +112,7 @@ export default function ProfilePage() {
         currentPassword: '',
         newPassword: '',
       });
-      setSuccessMessage(
-        data.newPassword
-          ? 'Perfil e senha atualizados com sucesso!'
-          : 'Perfil atualizado com sucesso!'
-      );
+      setSuccessMessage('Perfil atualizado com sucesso!');
     } catch (err: unknown) {
       const msg =
         err && typeof err === 'object' && 'response' in err

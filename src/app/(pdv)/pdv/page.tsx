@@ -7,6 +7,7 @@ import { useAuthStore } from '@/lib/stores/authStore';
 import { stockApi } from '@/lib/api/stock';
 import { posApi } from '@/lib/api/pos';
 import { pdvDb, type LocalCatalogItem, type LocalOfflineSale } from '@/lib/db';
+import { canOperateBranch } from '@/lib/utils/branches';
 import { getEventPriceMap } from '@/lib/utils/eventPricing';
 import type { Company } from '@/types/stock';
 import type { CashShift, PosSale } from '@/types/pos';
@@ -130,7 +131,7 @@ function PdvWorkspaceContent() {
       try {
         const list = await stockApi.listCompanies();
         if (!active) return;
-        const arr = Array.isArray(list) ? list : [];
+        const arr = (Array.isArray(list) ? list : []).filter((c) => canOperateBranch(user, c.id));
         setCompanies(arr);
         const onlyActive = arr.filter((c) => c.active);
         const picked =
@@ -153,7 +154,7 @@ function PdvWorkspaceContent() {
     return () => {
       active = false;
     };
-  }, [requestedCompanyId, activeBranchId]);
+  }, [requestedCompanyId, activeBranchId, user]);
 
   const syncCatalogForCompany = useCallback(
     async (compId: string) => {

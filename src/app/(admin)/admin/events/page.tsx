@@ -2,10 +2,12 @@
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
+import { useAuthStore } from '@/lib/stores/authStore';
 import { fairEventsApi } from '@/lib/api/events';
 import { stockApi } from '@/lib/api/stock';
 import { catalogApi } from '@/lib/api/catalog';
 import { formatCurrencyBRL } from '@/lib/utils/formatters';
+import { canOperateBranch } from '@/lib/utils/branches';
 import { enrichStockMapWithBundles } from '@/lib/utils/catalogHelpers';
 import { saveEventPrices } from '@/lib/utils/eventPricing';
 import { exportFairEventCsv, openPrintableFairEventReport } from '@/lib/utils/eventReportPrint';
@@ -131,6 +133,7 @@ function formatPeriod(startDate?: string | null, endDate?: string | null): strin
 
 export default function EventsAdminPage() {
   const [events, setEvents] = useState<FairEventSummary[]>([]);
+  const user = useAuthStore((state) => state.user);
   const [companies, setCompanies] = useState<Company[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [isLoadingBase, setIsLoadingBase] = useState(true);
@@ -184,9 +187,10 @@ export default function EventsAdminPage() {
   const [isCreating, setIsCreating] = useState(false);
 
   const mainStockCompanies = useMemo(() => {
-    const hq = companies.filter((c) => c.active && c.headquarters);
-    return hq.length > 0 ? hq : companies.filter((c) => c.active);
-  }, [companies]);
+    const operable = companies.filter((c) => c.active && canOperateBranch(user, c.id));
+    const hq = operable.filter((c) => c.headquarters);
+    return hq.length > 0 ? hq : operable;
+  }, [companies, user]);
 
   const skuCatalog = useMemo<SkuCatalogEntry[]>(() => {
     const list: SkuCatalogEntry[] = [];

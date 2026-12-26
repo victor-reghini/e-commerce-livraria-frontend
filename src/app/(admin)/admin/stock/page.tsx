@@ -5,6 +5,7 @@ import { stockApi } from '@/lib/api/stock';
 import { catalogApi } from '@/lib/api/catalog';
 import { useAuthStore } from '@/lib/stores/authStore';
 import { formatCurrencyBRL, formatCNPJ, formatDate } from '@/lib/utils/formatters';
+import { canOperateBranch } from '@/lib/utils/branches';
 import { resolveSkuAvailableStock, enrichStockMapWithBundles } from '@/lib/utils/catalogHelpers';
 import type {
   Company,
@@ -136,7 +137,7 @@ function validateItemsAgainstStock(
 }
 
 export default function StockAdminPage() {
-  const { activeBranchId } = useAuthStore();
+  const { user, activeBranchId } = useAuthStore();
   const [activeTab, setActiveTab] = useState<StockTab>('transfers');
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [successBanner, setSuccessBanner] = useState<string | null>(null);
@@ -148,6 +149,10 @@ export default function StockAdminPage() {
   const [showInactiveCompanies, setShowInactiveCompanies] = useState(false);
 
   const activeCompanies = useMemo(() => companies.filter((c) => c.active), [companies]);
+  const operableCompanies = useMemo(
+    () => activeCompanies.filter((c) => canOperateBranch(user, c.id)),
+    [activeCompanies, user]
+  );
   const visibleCompanies = useMemo(
     () => (showInactiveCompanies ? companies : activeCompanies),
     [companies, activeCompanies, showInactiveCompanies]
@@ -260,7 +265,7 @@ export default function StockAdminPage() {
       setCompanies(companyList);
       setProducts(productList);
 
-      const activeOnly = companyList.filter((c) => c.active);
+      const activeOnly = companyList.filter((c) => c.active && canOperateBranch(user, c.id));
       if (activeOnly.length > 0) {
         const defaultId =
           activeBranchId && activeOnly.some((c) => c.id === activeBranchId)
@@ -275,7 +280,7 @@ export default function StockAdminPage() {
     } finally {
       setIsLoadingBase(false);
     }
-  }, [activeBranchId]);
+  }, [activeBranchId, user]);
 
   const loadTransfers = useCallback(async () => {
     setIsLoadingTransfers(true);
@@ -353,7 +358,7 @@ export default function StockAdminPage() {
     setTransferQtyError(null);
     setTransferItemQtyErrors({});
     const origin =
-      activeCompanies.find((c) => c.headquarters)?.id || activeCompanies[0]?.id || '';
+      operableCompanies.find((c) => c.headquarters)?.id || operableCompanies[0]?.id || '';
     const dest = activeCompanies.find((c) => c.id !== origin)?.id || '';
     setTransferForm({
       originCompanyId: origin,
@@ -830,7 +835,7 @@ export default function StockAdminPage() {
                   className="flex h-10 w-full rounded-md border border-input bg-card px-3 py-2 text-sm"
                 >
                   <option value="">Todas as Unidades Ativas</option>
-                  {activeCompanies.map((c) => (
+                  {operableCompanies.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.name} ({c.code})
                     </option>
@@ -1117,7 +1122,7 @@ export default function StockAdminPage() {
                   }}
                   className="flex h-10 w-full rounded-md border border-input bg-card px-3 py-2 text-sm"
                 >
-                  {activeCompanies.map((c) => (
+                  {operableCompanies.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.name} ({c.code})
                     </option>
@@ -1297,7 +1302,7 @@ export default function StockAdminPage() {
                     required
                   >
                     <option value="">Selecione...</option>
-                    {activeCompanies.map((c) => (
+                    {operableCompanies.map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.name} ({c.code})
                       </option>

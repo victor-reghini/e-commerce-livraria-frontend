@@ -528,6 +528,10 @@ export default function UsersManagementPage() {
               {/* Filiais Permitidas */}
               <div className="space-y-2 pt-2">
                 <Label>Filiais com Acesso Autorizado</Label>
+                <p className="text-[11px] text-muted-foreground">
+                  Gerentes e atendentes operam só as filiais e eventos marcados. Sem nenhum marcado,
+                  o acesso é a todos. Administradores sempre acessam tudo.
+                </p>
                 <div className="space-y-2 border border-border rounded-lg p-3 max-h-36 overflow-y-auto">
                   {branches
                     .filter((b) => b.active !== false)

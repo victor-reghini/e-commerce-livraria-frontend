@@ -2,6 +2,8 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import { useAuthStore } from '@/lib/stores/authStore';
+import { canOperateBranch } from '@/lib/utils/branches';
 import { ecommerceApi } from '@/lib/api/ecommerce';
 import { budgetsApi } from '@/lib/api/budgets';
 import { fairEventsApi } from '@/lib/api/events';
@@ -482,7 +484,9 @@ export default function UnifiedOrdersAdminPage() {
       }
 
       // 4. Counter POS sales (filiais físicas fora de stands de evento)
-      const storeCompanies = safeCompanies.filter((c) => !eventCompanyIds.has(c.id));
+      const storeCompanies = safeCompanies.filter(
+        (c) => !eventCompanyIds.has(c.id) && canOperateBranch(useAuthStore.getState().user, c.id)
+      );
       const posLists = await Promise.all(
         storeCompanies.map((comp) =>
           posApi.listSales({ companyId: comp.id, page: 0, size: 100 }).catch(() => [] as PosSale[])
