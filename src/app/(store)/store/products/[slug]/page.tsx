@@ -16,6 +16,7 @@ import { formatCEP, formatCurrencyBRL } from '@/lib/utils/formatters';
 import {
   sanitizeCatalogingSheetText,
   extractPreviewLinksFromCatalogingSheet,
+  defaultSku,
 } from '@/lib/utils/catalogHelpers';
 import type { Product, Sku } from '@/types/catalog';
 import type { ShippingQuote } from '@/types/ecommerce';
@@ -89,7 +90,7 @@ export default function ProductDetailPage() {
         const data = await ecommerceApi.getStoreProductBySlug(slug);
         if (!active) return;
         setProduct(data);
-        const firstSku = data.skus?.[0] || null;
+        const firstSku = defaultSku(data) ?? null;
         setSelectedSku(firstSku);
         setSelectedImageUrl(data.coverUrl || firstSku?.coverUrl || null);
       } catch {
@@ -311,7 +312,9 @@ export default function ProductDetailPage() {
   const effectivePrice = hasPromo ? promoPrice! : regularPrice;
   const isEbook = Boolean(selectedSku?.isEbook || selectedSku?.ebookMetadata);
   const availableStock = selectedSku?.availableStock ?? 0;
-  const canBuy = Boolean(selectedSku) && (isEbook || availableStock > 0);
+  // Fora de venda: a página continua abrindo por links antigos, mas a loja recusa a compra
+  const forSale = product.active && selectedSku?.active !== false;
+  const canBuy = Boolean(selectedSku) && forSale && (isEbook || availableStock > 0);
   const previewAttachments = (() => {
     const map = new Map<string, { url: string; label: string; fileName?: string }>();
     for (const att of selectedSku?.attachments || []) {
@@ -342,7 +345,7 @@ export default function ProductDetailPage() {
 
   const handleAddToCart = async (goToCheckout = false) => {
     if (!selectedSku) return;
-    await addItem(
+    const added = await addItem(
       {
         skuId: selectedSku.id,
         productId: product.id,
@@ -357,7 +360,7 @@ export default function ProductDetailPage() {
         isEbook,
       }
     );
-    if (goToCheckout) {
+    if (goToCheckout && added) {
       router.push('/store/checkout');
     }
   };
@@ -622,7 +625,9 @@ export default function ProductDetailPage() {
                 </div>
 
                 <div className="text-xs">
-                  {isEbook ? (
+                  {!forSale ? (
+                    <Badge variant="destructive">Fora de venda</Badge>
+                  ) : isEbook ? (
                     <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30 gap-1">
                       <FileText className="w-3.5 h-3.5" />
                       Download imediato ({selectedSku?.ebookMetadata?.fileFormat || 'Digital'})

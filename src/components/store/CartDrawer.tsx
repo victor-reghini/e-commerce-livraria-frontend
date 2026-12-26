@@ -34,6 +34,7 @@ export function CartDrawer() {
     selectShipping,
     isLoading,
     error,
+    addError,
   } = useCartStore();
 
   const [zipInput, setZipInput] = useState(shippingZip);
@@ -93,6 +94,11 @@ export function CartDrawer() {
 
         {/* Items List */}
         <div className="flex-1 overflow-y-auto p-5 space-y-4">
+          {addError && (
+            <p role="alert" className="p-3 rounded-lg border border-destructive/30 bg-destructive/10 text-xs text-destructive">
+              {addError}
+            </p>
+          )}
           {items.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center text-center py-12 space-y-3 text-muted-foreground">
               <ShoppingCart className="w-12 h-12 opacity-30" />

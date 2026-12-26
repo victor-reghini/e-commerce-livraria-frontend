@@ -51,6 +51,7 @@ export default function CheckoutPage() {
     shippingQuotes,
     selectedShipping,
     calculateShipping,
+    error: cartError,
     selectShipping,
     clearCart,
     isLoading: cartLoading,
@@ -471,6 +472,8 @@ export default function CheckoutPage() {
                     Calcular Frete
                   </Button>
                 </div>
+
+                {cartError && <p role="alert" className="text-xs text-destructive">{cartError}</p>}
 
                 {shippingQuotes.length > 0 && (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">

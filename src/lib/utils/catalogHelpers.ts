@@ -226,3 +226,8 @@ export function removeEbookComplementKey(
 
   return otherLines.join('\n');
 }
+
+/** Variação mostrada por padrão na vitrine: a primeira à venda (ou a primeira, se nenhuma estiver). */
+export function defaultSku(product: Pick<Product, 'skus'>): Sku | undefined {
+  return product.skus?.find((s) => s.active !== false) ?? product.skus?.[0];
+}

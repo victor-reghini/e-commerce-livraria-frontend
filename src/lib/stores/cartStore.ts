@@ -65,10 +65,13 @@ interface CartState {
   selectedShipping: ShippingQuote | null;
   isLoading: boolean;
   error: string | null;
+  /** Item recusado pela loja ao adicionar (ex.: saiu de venda). Some na próxima alteração do carrinho. */
+  addError: string | null;
 
   openDrawer: () => void;
   closeDrawer: () => void;
-  addItem: (item: Omit<LocalCartItem, 'quantity'> & { quantity?: number }) => Promise<void>;
+  /** Devolve false se a loja recusou o item; o motivo fica em `addError`. */
+  addItem: (item: Omit<LocalCartItem, 'quantity'> & { quantity?: number }) => Promise<boolean>;
   updateQuantity: (skuId: string, quantity: number) => Promise<void>;
   removeItem: (skuId: string) => Promise<void>;
   clearCart: () => Promise<void>;
@@ -92,6 +95,7 @@ export const useCartStore = create<CartState>()(
       selectedShipping: null,
       isLoading: false,
       error: null,
+      addError: null,
 
       openDrawer: () => set({ isDrawerOpen: true }),
       closeDrawer: () => set({ isDrawerOpen: false }),
@@ -110,13 +114,28 @@ export const useCartStore = create<CartState>()(
             )
           : [...items, { ...incoming, quantity: nextQty }];
 
-        set({ items: nextItems, isDrawerOpen: true, error: null, shippingQuotes: [] });
+        set({ items: nextItems, isDrawerOpen: true, error: null, addError: null, shippingQuotes: [] });
 
         try {
           await inCartQueue(() => ecommerceApi.addCartItem(incoming.skuId, qtyToAdd, sessionId));
-        } catch {
+        } catch (err: unknown) {
+          const response = (err as { response?: { status?: number; data?: { message?: string } } })?.response;
+          if (response?.status === 400) {
+            // Desfaz só esta inclusão; outras alterações feitas enquanto a loja respondia continuam
+            set({
+              items: get().items.flatMap((i) => {
+                if (i.skuId !== incoming.skuId) return [i];
+                const quantity = existing ? Math.min(i.quantity, existing.quantity) : 0;
+                return quantity > 0 ? [{ ...i, quantity }] : [];
+              }),
+              shippingQuotes: [],
+              addError: response.data?.message || 'Não foi possível adicionar este item.',
+            });
+            return false;
+          }
           // Mantém item no estado local caso o backend esteja indisponível
         }
+        return true;
       },
 
       updateQuantity: async (skuId, quantity) => {
@@ -131,6 +150,7 @@ export const useCartStore = create<CartState>()(
           items: items.map((i) => (i.skuId === skuId ? { ...i, quantity: clamped } : i)),
           shippingQuotes: [],
           error: null,
+          addError: null,
         });
 
         try {
@@ -148,6 +168,7 @@ export const useCartStore = create<CartState>()(
           shippingQuotes: [],
           selectedShipping: remaining.length === 0 ? null : get().selectedShipping,
           error: null,
+          addError: null,
         });
 
         try {
@@ -164,6 +185,7 @@ export const useCartStore = create<CartState>()(
           shippingQuotes: [],
           selectedShipping: null,
           error: null,
+          addError: null,
         });
         try {
           await inCartQueue(() => ecommerceApi.clearCart(sessionId));
