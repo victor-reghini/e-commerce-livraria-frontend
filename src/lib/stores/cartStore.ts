@@ -19,6 +19,24 @@ export interface LocalCartItem {
   isEbook?: boolean;
 }
 
+/**
+ * Deixa o carrinho do servidor igual ao que o cliente vê na tela. É ele que vale na cotação de frete e na cobrança:
+ * por isso define as quantidades (não soma) e remove o que não está na tela, e qualquer falha é repassada a quem chamou.
+ */
+async function mirrorCartOnServer(sessionId: string, items: Pick<LocalCartItem, 'skuId' | 'quantity'>[]): Promise<void> {
+  const remote = await ecommerceApi.getCart(sessionId);
+  const wanted = new Set(items.map((i) => i.skuId));
+  for (const r of remote.items) {
+    if (!wanted.has(r.skuId)) await ecommerceApi.removeCartItem(r.skuId, sessionId);
+  }
+  const remoteQty = new Map(remote.items.map((r) => [r.skuId, r.quantity]));
+  for (const item of items) {
+    const current = remoteQty.get(item.skuId);
+    if (current === undefined) await ecommerceApi.addCartItem(item.skuId, item.quantity, sessionId);
+    else if (current !== item.quantity) await ecommerceApi.updateCartItem(item.skuId, item.quantity, sessionId);
+  }
+}
+
 interface CartState {
   sessionId: string;
   items: LocalCartItem[];
@@ -31,12 +49,14 @@ interface CartState {
 
   openDrawer: () => void;
   closeDrawer: () => void;
-  addItem: (item: Omit<LocalCartItem, 'quantity'> & { quantity?: number }, customerId?: string) => Promise<void>;
-  updateQuantity: (skuId: string, quantity: number, customerId?: string) => Promise<void>;
-  removeItem: (skuId: string, customerId?: string) => Promise<void>;
-  clearCart: (customerId?: string) => Promise<void>;
-  syncWithServer: (customerId?: string) => Promise<void>;
-  calculateShipping: (zip: string, customerId?: string) => Promise<ShippingQuote[]>;
+  addItem: (item: Omit<LocalCartItem, 'quantity'> & { quantity?: number }) => Promise<void>;
+  updateQuantity: (skuId: string, quantity: number) => Promise<void>;
+  removeItem: (skuId: string) => Promise<void>;
+  clearCart: () => Promise<void>;
+  /** Iguala o carrinho do servidor ao da tela; lança erro se não conseguir (não finalize a compra nesse caso). */
+  syncWithServer: () => Promise<void>;
+  /** previewSkuId: inclui 1 unidade desse SKU na cotação (página do produto) sem colocá-lo no carrinho da tela. */
+  calculateShipping: (zip: string, previewSkuId?: string) => Promise<ShippingQuote[]>;
   selectShipping: (quote: ShippingQuote | null) => void;
 }
 
@@ -55,7 +75,7 @@ export const useCartStore = create<CartState>()(
       openDrawer: () => set({ isDrawerOpen: true }),
       closeDrawer: () => set({ isDrawerOpen: false }),
 
-      addItem: async (incoming, customerId) => {
+      addItem: async (incoming) => {
         const qtyToAdd = Math.max(1, incoming.quantity ?? 1);
         const { sessionId, items } = get();
         const existing = items.find((i) => i.skuId === incoming.skuId);
@@ -72,16 +92,16 @@ export const useCartStore = create<CartState>()(
         set({ items: nextItems, isDrawerOpen: true, error: null });
 
         try {
-          await ecommerceApi.addCartItem(incoming.skuId, qtyToAdd, sessionId, customerId);
+          await ecommerceApi.addCartItem(incoming.skuId, qtyToAdd, sessionId);
         } catch {
           // Mantém item no estado local caso o backend esteja indisponível
         }
       },
 
-      updateQuantity: async (skuId, quantity, customerId) => {
+      updateQuantity: async (skuId, quantity) => {
         const { sessionId, items } = get();
         if (quantity <= 0) {
-          await get().removeItem(skuId, customerId);
+          await get().removeItem(skuId);
           return;
         }
         const target = items.find((i) => i.skuId === skuId);
@@ -92,13 +112,13 @@ export const useCartStore = create<CartState>()(
         });
 
         try {
-          await ecommerceApi.updateCartItem(skuId, clamped, sessionId, customerId);
+          await ecommerceApi.updateCartItem(skuId, clamped, sessionId);
         } catch {
           // Estado local preservado
         }
       },
 
-      removeItem: async (skuId, customerId) => {
+      removeItem: async (skuId) => {
         const { sessionId, items } = get();
         const remaining = items.filter((i) => i.skuId !== skuId);
         set({
@@ -109,13 +129,13 @@ export const useCartStore = create<CartState>()(
         });
 
         try {
-          await ecommerceApi.removeCartItem(skuId, sessionId, customerId);
+          await ecommerceApi.removeCartItem(skuId, sessionId);
         } catch {
           // Estado local preservado
         }
       },
 
-      clearCart: async (customerId) => {
+      clearCart: async () => {
         const { sessionId } = get();
         set({
           items: [],
@@ -124,29 +144,23 @@ export const useCartStore = create<CartState>()(
           error: null,
         });
         try {
-          await ecommerceApi.clearCart(sessionId, customerId);
+          await ecommerceApi.clearCart(sessionId);
         } catch {
           // Ignora falha de rede após limpar localmente
         }
       },
 
-      syncWithServer: async (customerId) => {
+      syncWithServer: async () => {
         const { sessionId, items } = get();
         set({ isLoading: true, error: null });
         try {
-          // Garante que o carrinho remoto espelhe os itens atuais
-          for (const item of items) {
-            await ecommerceApi.addCartItem(item.skuId, item.quantity, sessionId, customerId);
-          }
-          await ecommerceApi.getCart(sessionId, customerId);
-        } catch {
-          // Mantém fallback local
+          await mirrorCartOnServer(sessionId, items);
         } finally {
           set({ isLoading: false });
         }
       },
 
-      calculateShipping: async (zip, customerId) => {
+      calculateShipping: async (zip, previewSkuId) => {
         const cleanZip = zip.replace(/\D/g, '');
         if (cleanZip.length !== 8) {
           set({ error: 'Informe um CEP válido com 8 dígitos.' });
@@ -155,17 +169,14 @@ export const useCartStore = create<CartState>()(
         set({ isLoading: true, error: null, shippingZip: zip });
         try {
           const { sessionId, items } = get();
-          // Garante que os itens locais existam na sessão do servidor antes de cotar frete
-          const serverCart = await ecommerceApi.getCart(sessionId, customerId);
-          if (serverCart.items.length === 0 && items.length > 0) {
-            for (const item of items) {
-              await ecommerceApi.addCartItem(item.skuId, item.quantity, sessionId, customerId);
-            }
-          }
+          const preview =
+            previewSkuId && !items.some((i) => i.skuId === previewSkuId)
+              ? [{ skuId: previewSkuId, quantity: 1 }]
+              : [];
+          await mirrorCartOnServer(sessionId, [...items, ...preview]);
           const quotes = await ecommerceApi.calculateShipping({
             destinationZip: cleanZip,
             sessionId,
-            customerId,
           });
           const validQuotes = Array.isArray(quotes) ? quotes.filter((q) => q.available) : [];
           set({

@@ -75,7 +75,6 @@ export interface ShippingAddress {
 
 export interface CheckoutRequest {
   sessionId?: string;
-  customerId?: string;
   customerName: string;
   customerEmail: string;
   customerDocument: string;

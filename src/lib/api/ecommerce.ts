@@ -40,10 +40,10 @@ export const ecommerceApi = {
     return response.data;
   },
 
-  // --- Carrinho ---
-  async getCart(sessionId: string, customerId?: string): Promise<CartResponse> {
+  // --- Carrinho (o dono é o usuário do token; sem login, é o carrinho da sessão) ---
+  async getCart(sessionId: string): Promise<CartResponse> {
     const response = await apiClient.get<CartResponse>('/api/v1/ecommerce/cart', {
-      params: { sessionId, ...(customerId ? { customerId } : {}) },
+      params: { sessionId },
     });
     return response.data;
   },
@@ -51,13 +51,12 @@ export const ecommerceApi = {
   async addCartItem(
     skuId: string,
     quantity: number,
-    sessionId: string,
-    customerId?: string
+    sessionId: string
   ): Promise<CartResponse> {
     const response = await apiClient.post<CartResponse>(
       '/api/v1/ecommerce/cart/items',
       { skuId, quantity },
-      { params: { sessionId, ...(customerId ? { customerId } : {}) } }
+      { params: { sessionId } }
     );
     return response.data;
   },
@@ -65,32 +64,30 @@ export const ecommerceApi = {
   async updateCartItem(
     skuId: string,
     quantity: number,
-    sessionId: string,
-    customerId?: string
+    sessionId: string
   ): Promise<CartResponse> {
     const response = await apiClient.put<CartResponse>(
       `/api/v1/ecommerce/cart/items/${skuId}`,
       { quantity },
-      { params: { sessionId, ...(customerId ? { customerId } : {}) } }
+      { params: { sessionId } }
     );
     return response.data;
   },
 
   async removeCartItem(
     skuId: string,
-    sessionId: string,
-    customerId?: string
+    sessionId: string
   ): Promise<CartResponse> {
     const response = await apiClient.delete<CartResponse>(
       `/api/v1/ecommerce/cart/items/${skuId}`,
-      { params: { sessionId, ...(customerId ? { customerId } : {}) } }
+      { params: { sessionId } }
     );
     return response.data;
   },
 
-  async clearCart(sessionId: string, customerId?: string): Promise<void> {
+  async clearCart(sessionId: string): Promise<void> {
     await apiClient.delete('/api/v1/ecommerce/cart', {
-      params: { sessionId, ...(customerId ? { customerId } : {}) },
+      params: { sessionId },
     });
   },
 
@@ -98,7 +95,6 @@ export const ecommerceApi = {
   async calculateShipping(payload: {
     destinationZip: string;
     sessionId?: string;
-    customerId?: string;
   }): Promise<ShippingQuote[]> {
     const response = await apiClient.post<ShippingQuote[]>(
       '/api/v1/ecommerce/shipping/calculate',
@@ -116,6 +112,14 @@ export const ecommerceApi = {
   async listOrders(page = 0, size = 30): Promise<Order[]> {
     const response = await apiClient.get<Order[]>('/api/v1/ecommerce/orders', {
       params: { page, size },
+    });
+    return response.data;
+  },
+
+  /** Só os pedidos de quem está logado, inclusive para usuários da equipe. */
+  async listMyOrders(page = 0, size = 50): Promise<Order[]> {
+    const response = await apiClient.get<Order[]>('/api/v1/ecommerce/orders', {
+      params: { page, size, mine: true },
     });
     return response.data;
   },

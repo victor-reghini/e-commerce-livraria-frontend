@@ -96,9 +96,9 @@ export default function CheckoutPage() {
   useEffect(() => {
     const clean = zipCode.replace(/\D/g, '');
     if (clean.length === 8 && items.length > 0 && shippingQuotes.length === 0) {
-      calculateShipping(clean, user?.id);
+      calculateShipping(clean);
     }
-  }, [zipCode, items.length, shippingQuotes.length, calculateShipping, user?.id]);
+  }, [zipCode, items.length, shippingQuotes.length, calculateShipping]);
 
   // Poll PIX status automatically when authenticated
   useEffect(() => {
@@ -145,7 +145,7 @@ export default function CheckoutPage() {
 
     let chosenQuote = selectedShipping;
     if (!chosenQuote) {
-      const quotes = await calculateShipping(zipCode, user?.id);
+      const quotes = await calculateShipping(zipCode);
       chosenQuote = quotes.find((q) => q.available) || quotes[0] || null;
       if (!chosenQuote) {
         setErrorMsg('Calcule e selecione uma opção de frete válida antes de finalizar.');
@@ -166,10 +166,9 @@ export default function CheckoutPage() {
 
     setIsSubmitting(true);
     try {
-      await syncWithServer(user?.id);
+      await syncWithServer();
       const order = await ecommerceApi.checkout({
         sessionId,
-        customerId: user?.id,
         customerName: customerName.trim(),
         customerEmail: customerEmail.trim(),
         customerDocument: customerDocument.replace(/\D/g, ''),
@@ -193,7 +192,7 @@ export default function CheckoutPage() {
       });
 
       setCompletedOrder(order);
-      await clearCart(user?.id);
+      await clearCart();
     } catch (err) {
       setErrorMsg(extractErr(err, 'Falha ao finalizar pedido no checkout.'));
     } finally {
@@ -459,7 +458,7 @@ export default function CheckoutPage() {
                     type="button"
                     variant="secondary"
                     isLoading={cartLoading}
-                    onClick={() => calculateShipping(zipCode, user?.id)}
+                    onClick={() => calculateShipping(zipCode)}
                   >
                     <RefreshCw className="w-3.5 h-3.5 mr-1.5" />
                     Calcular Frete
