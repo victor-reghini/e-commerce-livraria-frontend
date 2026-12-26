@@ -1,9 +1,9 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useCartStore } from '@/lib/stores/cartStore';
+import { cartSignature, cartSubtotal, sameShipping, useCartStore } from '@/lib/stores/cartStore';
 import { formatCEP, formatCurrencyBRL } from '@/lib/utils/formatters';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -38,11 +38,21 @@ export function CartDrawer() {
 
   const [zipInput, setZipInput] = useState(shippingZip);
 
+  // Quem já informou o CEP vê o frete recalculado quando o carrinho muda
+  const itemsKey = cartSignature(items);
+  useEffect(() => {
+    if (!isDrawerOpen || !itemsKey || shippingZip.replace(/\D/g, '').length !== 8) return;
+    const timer = setTimeout(() => calculateShipping(shippingZip), 500);
+    return () => clearTimeout(timer);
+  }, [isDrawerOpen, itemsKey, shippingZip, calculateShipping]);
+
   if (!isDrawerOpen) return null;
 
-  const subtotal = items.reduce((acc, item) => acc + item.unitPrice * item.quantity, 0);
+  const subtotal = cartSubtotal(items);
   const totalItems = items.reduce((acc, item) => acc + item.quantity, 0);
-  const shippingCost = selectedShipping?.price ?? 0;
+  // Sem cotação atual, o frete guardado de antes não vale como preço
+  const quotedShipping = shippingQuotes.find((q) => sameShipping(q, selectedShipping)) ?? null;
+  const shippingCost = quotedShipping?.price ?? 0;
   const total = subtotal + shippingCost;
 
   const handleCalculateShipping = async (e: React.FormEvent) => {
@@ -265,10 +275,10 @@ export function CartDrawer() {
               </div>
               <div className="flex justify-between text-muted-foreground">
                 <span>
-                  Frete {selectedShipping ? `(${selectedShipping.name})` : '(a calcular)'}
+                  Frete {quotedShipping ? `(${quotedShipping.name})` : '(a calcular)'}
                 </span>
                 <span>
-                  {selectedShipping
+                  {quotedShipping
                     ? shippingCost === 0
                       ? 'Grátis'
                       : formatCurrencyBRL(shippingCost)

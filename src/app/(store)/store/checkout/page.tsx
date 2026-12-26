@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useCartStore } from '@/lib/stores/cartStore';
+import { cartSignature, cartSubtotal, sameShipping, useCartStore } from '@/lib/stores/cartStore';
 import { useAuthStore } from '@/lib/stores/authStore';
 import { ecommerceApi } from '@/lib/api/ecommerce';
 import { formatCEP, formatCurrencyBRL, formatDate } from '@/lib/utils/formatters';
@@ -52,7 +52,6 @@ export default function CheckoutPage() {
     selectedShipping,
     calculateShipping,
     selectShipping,
-    syncWithServer,
     clearCart,
     isLoading: cartLoading,
   } = useCartStore();
@@ -84,21 +83,24 @@ export default function CheckoutPage() {
   const [copiedLabel, setCopiedLabel] = useState<string | null>(null);
   const [isPollingPix, setIsPollingPix] = useState(false);
 
-  const subtotal = items.reduce((acc, item) => acc + item.unitPrice * item.quantity, 0);
-  const shippingCost = selectedShipping?.price ?? 0;
+  const subtotal = cartSubtotal(items);
+  // Sem cotação atual, o frete guardado de antes não vale como preço
+  const quotedShipping = shippingQuotes.find((q) => sameShipping(q, selectedShipping)) ?? null;
+  const shippingCost = quotedShipping?.price ?? 0;
   const totalAmount = subtotal + shippingCost;
 
   const cleanCardDigits = cardNumber.replace(/\D/g, '');
   const cardBrand = detectCardBrand(cleanCardDigits);
   const cardLuhnOk = cleanCardDigits.length >= 13 && isValidLuhn(cleanCardDigits);
 
-  // Auto-calculate shipping when CEP reaches 8 digits
+  // Recalcula o frete ao abrir, ao completar o CEP e sempre que o CEP ou o carrinho mudar
+  const cleanZip = zipCode.replace(/\D/g, '');
+  const itemsKey = cartSignature(items);
   useEffect(() => {
-    const clean = zipCode.replace(/\D/g, '');
-    if (clean.length === 8 && items.length > 0 && shippingQuotes.length === 0) {
-      calculateShipping(clean);
+    if (cleanZip.length === 8 && itemsKey) {
+      calculateShipping(cleanZip);
     }
-  }, [zipCode, items.length, shippingQuotes.length, calculateShipping]);
+  }, [cleanZip, itemsKey, calculateShipping]);
 
   // Poll PIX status automatically when authenticated
   useEffect(() => {
@@ -143,16 +145,6 @@ export default function CheckoutPage() {
       return;
     }
 
-    let chosenQuote = selectedShipping;
-    if (!chosenQuote) {
-      const quotes = await calculateShipping(zipCode);
-      chosenQuote = quotes.find((q) => q.available) || quotes[0] || null;
-      if (!chosenQuote) {
-        setErrorMsg('Calcule e selecione uma opção de frete válida antes de finalizar.');
-        return;
-      }
-    }
-
     if (paymentMethod === 'CREDIT_CARD') {
       if (!cardLuhnOk) {
         setErrorMsg('Número de cartão inválido (reprovado na verificação Luhn).');
@@ -166,7 +158,21 @@ export default function CheckoutPage() {
 
     setIsSubmitting(true);
     try {
-      await syncWithServer();
+      // Cota de novo com os preços atuais: só segue se o total for o que está na tela
+      const quotes = await calculateShipping(zipCode);
+      const current = useCartStore.getState();
+      const chosenQuote = quotes.find((q) => q.available && sameShipping(q, quotedShipping));
+      if (!chosenQuote) {
+        setErrorMsg(current.error || 'Confira a opção de frete no resumo e confirme novamente.');
+        return;
+      }
+      const finalTotal = Number((cartSubtotal(current.items) + chosenQuote.price).toFixed(2));
+      if (finalTotal !== Number(totalAmount.toFixed(2))) {
+        setErrorMsg(
+          `O valor da compra mudou de ${formatCurrencyBRL(totalAmount)} para ${formatCurrencyBRL(finalTotal)}. Confira o resumo e confirme novamente.`
+        );
+        return;
+      }
       const order = await ecommerceApi.checkout({
         sessionId,
         customerName: customerName.trim(),
@@ -189,6 +195,7 @@ export default function CheckoutPage() {
         cardToken:
           paymentMethod === 'CREDIT_CARD' ? generatePagarmeCardToken(cleanCardDigits) : undefined,
         notes: notes.trim() || undefined,
+        expectedTotal: finalTotal,
       });
 
       setCompletedOrder(order);
@@ -695,9 +702,9 @@ export default function CheckoutPage() {
                     <span>{formatCurrencyBRL(subtotal)}</span>
                   </div>
                   <div className="flex justify-between text-muted-foreground">
-                    <span>Frete ({selectedShipping?.name || 'A calcular'})</span>
+                    <span>Frete ({quotedShipping?.name || 'A calcular'})</span>
                     <span>
-                      {selectedShipping
+                      {quotedShipping
                         ? shippingCost === 0
                           ? 'Grátis'
                           : formatCurrencyBRL(shippingCost)
