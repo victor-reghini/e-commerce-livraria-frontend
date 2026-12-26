@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { usersApi } from '@/lib/api/users';
 import { authApi } from '@/lib/api/auth';
+import { useAuthStore } from '@/lib/stores/authStore';
 import type { User, UserRole, Branch } from '@/types/auth';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -54,6 +55,8 @@ const ROLES: { value: UserRole; label: string; description: string }[] = [
 ];
 
 export default function UsersManagementPage() {
+  // A API só deixa um SUPER_ADMIN criar ou promover outro
+  const isSuperAdmin = useAuthStore((state) => state.user?.role === 'SUPER_ADMIN');
   const [users, setUsers] = useState<User[]>([]);
   const [branches, setBranches] = useState<Branch[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -514,7 +517,7 @@ export default function UsersManagementPage() {
                   onChange={(e) => setFormData({ ...formData, role: e.target.value as UserRole })}
                   className="flex h-10 w-full rounded-md border border-input bg-card px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  {ROLES.map((r) => (
+                  {ROLES.filter((r) => r.value !== 'SUPER_ADMIN' || isSuperAdmin).map((r) => (
                     <option key={r.value} value={r.value}>
                       {r.label} ({r.value})
                     </option>
