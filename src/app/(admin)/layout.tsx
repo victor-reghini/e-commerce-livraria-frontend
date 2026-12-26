@@ -8,6 +8,7 @@ import { useAuthStore } from '@/lib/stores/authStore';
 import { useTenantStore } from '@/lib/stores/tenantStore';
 import { authApi } from '@/lib/api/auth';
 import { getStoredAccessToken } from '@/lib/api/tokens';
+import { canOperateBranch } from '@/lib/utils/branches';
 import type { Branch } from '@/types/auth';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -74,7 +75,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           const list = Array.isArray(data)
             ? data
             : (data as unknown as { content?: Branch[] })?.content || [];
-          const activeList = list.filter((b) => b.active !== false);
+          const activeList = list.filter((b) => b.active !== false && canOperateBranch(user, b.id));
           setBranches(activeList);
           if (
             activeList.length > 0 &&
@@ -93,7 +94,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     loadBranches();
     window.addEventListener('companies-updated', loadBranches);
     return () => window.removeEventListener('companies-updated', loadBranches);
-  }, [activeBranchId, setActiveBranchId]);
+  }, [activeBranchId, setActiveBranchId, user]);
 
   return (
     <ProtectedRoute requireAdmin>

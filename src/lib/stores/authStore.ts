@@ -1,6 +1,5 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
-import { apiClient } from '../api/client';
 import { authApi } from '../api/auth';
 import {
   setStoredTokens,
@@ -99,8 +98,9 @@ export const useAuthStore = create<AuthState>()(
       },
 
       logout: () => {
-        if (getStoredAccessToken()) {
-          apiClient.post('/api/v1/auth/logout').catch(() => {});
+        const accessToken = getStoredAccessToken();
+        if (accessToken) {
+          authApi.logout(accessToken);
         }
         clearStoredAuth();
         set({
@@ -118,7 +118,8 @@ export const useAuthStore = create<AuthState>()(
 
       fetchProfile: async () => {
         if (!getStoredAccessToken()) return null;
-        set({ isLoading: true });
+        // Com o usuário já conhecido, atualiza sem desmontar a tela aberta
+        if (!get().user) set({ isLoading: true });
         try {
           const profile = await authApi.getProfile();
           const currentUser = get().user;

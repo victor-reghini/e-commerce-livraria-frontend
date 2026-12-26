@@ -1,4 +1,5 @@
 import { apiClient } from './client';
+import { getStoredTenantId } from './tokens';
 import type {
   LoginRequest,
   LoginResponse,
@@ -16,6 +17,20 @@ export const authApi = {
   async login(credentials: LoginRequest): Promise<LoginResponse> {
     const response = await apiClient.post<LoginResponse>('/api/v1/auth/login', credentials);
     return response.data;
+  },
+
+  /**
+   * Encerra a sessão no servidor. Recebe o token porque o armazenamento local é limpo logo em seguida;
+   * keepalive permite concluir o envio mesmo com a página sendo trocada.
+   * POST /api/v1/auth/logout
+   */
+  logout(accessToken: string): void {
+    const baseUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080';
+    fetch(`${baseUrl}/api/v1/auth/logout`, {
+      method: 'POST',
+      keepalive: true,
+      headers: { Authorization: `Bearer ${accessToken}`, 'X-Tenant-ID': getStoredTenantId() },
+    }).catch(() => {});
   },
 
   /**
