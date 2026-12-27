@@ -543,11 +543,11 @@ function StoreCatalogContent() {
                       size="sm"
                       variant="default"
                       className="text-xs h-8 shrink-0"
-                      disabled={!primarySku || (!isEbook && stock <= 0)}
+                      disabled={!primarySku || primarySku.active === false || (!isEbook && stock <= 0)}
                       onClick={() => handleAddProduct(book)}
                     >
                       <ShoppingBag className="w-3.5 h-3.5 mr-1" />
-                      {!isEbook && stock <= 0 ? 'Esgotado' : 'Adicionar'}
+                      {primarySku?.active === false ? 'Fora de venda' : !isEbook && stock <= 0 ? 'Esgotado' : 'Adicionar'}
                     </Button>
                   </CardContent>
                 </Card>

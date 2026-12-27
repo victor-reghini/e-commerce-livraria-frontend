@@ -142,7 +142,8 @@ export const catalogApi = {
     return response.data;
   },
 
-  async updateProduct(id: string, data: Partial<Product>): Promise<Product> {
+  /** Sem `authorIds`, os autores do produto são mantidos. */
+  async updateProduct(id: string, data: Partial<Product> & Pick<Product, 'active'>): Promise<Product> {
     const payload: Record<string, unknown> = {
       title: data.title?.trim(),
       subtitle: data.subtitle,
@@ -151,7 +152,8 @@ export const catalogApi = {
       categoryId: data.categoryId || undefined,
       publisherId: data.publisherId || undefined,
       productType: data.productType,
-      active: data.active ?? true,
+      // Obrigatório: a API trata ausência como "desativado", e um valor fixo reativaria o produto sem avisar
+      active: data.active,
     };
     if (data.authorIds) {
       payload.authors = data.authorIds.filter(Boolean).map((authorId, idx) => ({
@@ -162,6 +164,11 @@ export const catalogApi = {
     }
     const response = await apiClient.put<Product>(`/api/v1/products/${id}`, payload);
     return response.data;
+  },
+
+  /** Coloca ou tira o produto de venda na loja. Num kit, a variação acompanha. */
+  async setProductActive(id: string, active: boolean): Promise<void> {
+    await apiClient.patch(`/api/v1/products/${id}/status`, null, { params: { active } });
   },
 
   async deleteProduct(id: string): Promise<void> {
@@ -205,6 +212,11 @@ export const catalogApi = {
       active: data.active ?? true,
     });
     return response.data;
+  },
+
+  /** Coloca ou tira a variação de venda, na loja e no PDV. */
+  async setSkuActive(skuId: string, active: boolean): Promise<void> {
+    await apiClient.patch(`/api/v1/products/skus/${skuId}/status`, null, { params: { active } });
   },
 
   async deleteSku(skuId: string): Promise<void> {
@@ -462,9 +474,11 @@ export const catalogApi = {
     skuId: string,
     data: {
       title: string;
+      subtitle?: string;
       slug?: string;
       synopsis?: string;
       categoryId?: string;
+      publisherId?: string;
       active?: boolean;
       isbn?: string;
       barcode?: string;
@@ -487,12 +501,13 @@ export const catalogApi = {
   ): Promise<Product> {
     await apiClient.put<Product>(`/api/v1/products/${productId}`, {
       title: data.title.trim(),
+      subtitle: data.subtitle,
       slug: data.slug || undefined,
       synopsis: data.synopsis?.trim() || undefined,
       categoryId: data.categoryId || undefined,
+      publisherId: data.publisherId,
       productType: 'BUNDLE' as ProductType,
       active: data.active ?? true,
-      authors: [],
     });
 
     await apiClient.put<Sku>(`/api/v1/products/skus/${skuId}`, {

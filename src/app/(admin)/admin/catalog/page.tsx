@@ -50,6 +50,7 @@ import {
   Download,
   ExternalLink,
   Paperclip,
+  Power,
 } from 'lucide-react';
 
 const BINDING_OPTIONS: { value: BindingType; label: string }[] = [
@@ -59,6 +60,10 @@ const BINDING_OPTIONS: { value: BindingType; label: string }[] = [
   { value: 'ESPIRAL', label: 'Espiral' },
   { value: 'OUTRO', label: 'Outro' },
 ];
+
+function productAuthorIds(prod: Product): string[] {
+  return prod.authorIds ?? (prod.authors || []).map((a) => a.authorId || a.id).filter(Boolean);
+}
 
 function formatBytes(bytes?: number): string {
   if (!bytes || bytes <= 0) return '';
@@ -141,7 +146,7 @@ export default function CatalogPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState('');
   const [mediaFilter, setMediaFilter] = useState<
-    'ALL' | 'ACTIVE' | 'WITH_EBOOK' | 'WITH_ATTACHMENTS' | 'WITHOUT_COVER'
+    'ALL' | 'ACTIVE' | 'INACTIVE' | 'WITH_EBOOK' | 'WITH_ATTACHMENTS' | 'WITHOUT_COVER'
   >('ALL');
 
   // Modais
@@ -179,6 +184,8 @@ export default function CatalogPage() {
   });
   const [skuDraftFiles, setSkuDraftFiles] = useState<File[]>([]);
   const [isSavingProduct, setIsSavingProduct] = useState(false);
+  const [togglingId, setTogglingId] = useState<string | null>(null);
+  const [statusError, setStatusError] = useState<string | null>(null);
 
   // Upload Presigned URL State
   const [uploadProgress, setUploadProgress] = useState<{ [key: string]: number }>({});
@@ -318,7 +325,7 @@ export default function CatalogPage() {
       slug: prod.slug,
       synopsis: prod.synopsis || '',
       categoryId: prod.categoryId || '',
-      authorIds: prod.authorIds || [],
+      authorIds: productAuthorIds(prod),
       publisherId: prod.publisherId || '',
       skus: prod.skus || [],
     });
@@ -389,11 +396,17 @@ export default function CatalogPage() {
       if (editingProduct) {
         await catalogApi.updateProduct(editingProduct.id, {
           title: productForm.title,
+          subtitle: editingProduct.subtitle,
           slug: normalizedSlug,
           synopsis: productForm.synopsis,
           categoryId: productForm.categoryId,
-          authorIds: productForm.authorIds,
+          // Só envia autores se mudaram: a tela mostra apenas o principal e não conhece os papéis dos demais
+          authorIds:
+            productForm.authorIds.join() === productAuthorIds(editingProduct).join()
+              ? undefined
+              : productForm.authorIds,
           publisherId: productForm.publisherId,
+          active: editingProduct.active,
         });
 
         const keptIds = new Set(
@@ -475,6 +488,46 @@ export default function CatalogPage() {
       alert('Erro ao salvar produto.');
     } finally {
       setIsSavingProduct(false);
+    }
+  };
+
+  const handleToggleProduct = async (prod: Product) => {
+    const active = !prod.active;
+    setTogglingId(prod.id);
+    setStatusError(null);
+    try {
+      await catalogApi.setProductActive(prod.id, active);
+      setProducts((prev) =>
+        prev.map((p) =>
+          p.id === prod.id
+            ? { ...p, active, skus: isKitProduct(p) ? p.skus.map((s) => ({ ...s, active })) : p.skus }
+            : p
+        )
+      );
+    } catch {
+      setStatusError(`Não foi possível ${active ? 'reativar' : 'desativar'} "${prod.title}". Tente novamente.`);
+    } finally {
+      setTogglingId(null);
+    }
+  };
+
+  const handleToggleSku = async (prod: Product, sku: Sku) => {
+    const active = sku.active === false;
+    setTogglingId(sku.id);
+    setStatusError(null);
+    try {
+      await catalogApi.setSkuActive(sku.id, active);
+      setProducts((prev) =>
+        prev.map((p) =>
+          p.id === prod.id
+            ? { ...p, skus: p.skus.map((s) => (s.id === sku.id ? { ...s, active } : s)) }
+            : p
+        )
+      );
+    } catch {
+      setStatusError(`Não foi possível ${active ? 'reativar' : 'desativar'} a variação ${sku.skuCode}. Tente novamente.`);
+    } finally {
+      setTogglingId(null);
     }
   };
 
@@ -1151,6 +1204,8 @@ export default function CatalogPage() {
           editingKitProduct.skus?.[0];
         const updatedKit = await catalogApi.updateKit(editingKitProduct.id, editingKitSkuId, {
           title: kitForm.title,
+          subtitle: editingKitProduct.subtitle,
+          publisherId: editingKitProduct.publisherId,
           slug: editingKitProduct.slug,
           synopsis: kitForm.synopsis || undefined,
           categoryId: kitForm.categoryId || undefined,
@@ -1268,6 +1323,7 @@ export default function CatalogPage() {
     const matchesMedia =
       mediaFilter === 'ALL' ||
       (mediaFilter === 'ACTIVE' && p.active) ||
+      (mediaFilter === 'INACTIVE' && (!p.active || (p.skus || []).some((s) => s.active === false))) ||
       (mediaFilter === 'WITH_EBOOK' && hasEbook) ||
       (mediaFilter === 'WITH_ATTACHMENTS' && hasAttachments) ||
       (mediaFilter === 'WITHOUT_COVER' && !hasCover);
@@ -1343,13 +1399,14 @@ export default function CatalogPage() {
             value={mediaFilter}
             onChange={(e) =>
               setMediaFilter(
-                e.target.value as 'ALL' | 'ACTIVE' | 'WITH_EBOOK' | 'WITH_ATTACHMENTS' | 'WITHOUT_COVER'
+                e.target.value as 'ALL' | 'ACTIVE' | 'INACTIVE' | 'WITH_EBOOK' | 'WITH_ATTACHMENTS' | 'WITHOUT_COVER'
               )
             }
             className="flex h-10 rounded-md border border-input bg-card px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring sm:w-52"
           >
             <option value="ALL">Todos ({products.length})</option>
             <option value="ACTIVE">Publicados / Ativos</option>
+            <option value="INACTIVE">Desativados</option>
             <option value="WITH_EBOOK">Com E-book (PDF/EPUB)</option>
             <option value="WITH_ATTACHMENTS">Com Anexos / Prévias PDF</option>
             <option value="WITHOUT_COVER">Sem Capa</option>
@@ -1378,6 +1435,11 @@ export default function CatalogPage() {
           </CardDescription>
         </CardHeader>
         <CardContent className="p-0">
+          {statusError && (
+            <p role="alert" className="mx-5 mb-3 p-3 rounded-lg border border-destructive/30 bg-destructive/10 text-xs text-destructive">
+              {statusError}
+            </p>
+          )}
           <div className="overflow-x-auto">
             <table className="w-full text-sm text-left">
               <thead className="bg-muted/50 text-muted-foreground text-xs uppercase font-medium border-y border-border">
@@ -1461,7 +1523,7 @@ export default function CatalogPage() {
                                 )}
                                 {!prod.active && (
                                   <Badge variant="outline" className="text-[10px] py-0 px-1.5 text-amber-600 border-amber-500/40">
-                                    Privado
+                                    Desativado
                                   </Badge>
                                 )}
                               </div>
@@ -1488,12 +1550,21 @@ export default function CatalogPage() {
                               return (
                                 <div key={sku.id} className="flex flex-wrap items-center gap-1.5">
                                   <div className="inline-flex items-center gap-1.5 bg-muted px-2.5 py-1 rounded text-xs border border-border">
-                                    <span className="font-mono font-medium text-primary">
+                                    <span
+                                      className={`font-mono font-medium ${
+                                        sku.active === false ? 'text-muted-foreground line-through' : 'text-primary'
+                                      }`}
+                                    >
                                       {sku.skuCode}
                                     </span>
                                     <Badge variant="secondary" className="text-[10px] py-0 px-1">
                                       {sku.bindingType}
                                     </Badge>
+                                    {sku.active === false && (
+                                      <Badge variant="outline" className="text-[10px] py-0 px-1 text-amber-600 border-amber-500/40">
+                                        Desativada
+                                      </Badge>
+                                    )}
                                     {isDigital ? (
                                       <span className="text-purple-700 dark:text-purple-300 text-[11px] font-medium">
                                         Digital
@@ -1509,6 +1580,22 @@ export default function CatalogPage() {
                                       >
                                         Estoque: <strong>{stockQty}</strong>
                                       </span>
+                                    )}
+                                    {!isKitProduct(prod) && (
+                                      <button
+                                        type="button"
+                                        disabled={togglingId === sku.id}
+                                        onClick={() => handleToggleSku(prod, sku)}
+                                        className="p-0.5 text-muted-foreground hover:text-foreground disabled:opacity-50"
+                                        title={
+                                          sku.active === false
+                                            ? 'Reativar variação'
+                                            : 'Desativar variação (sai da loja e do PDV)'
+                                        }
+                                        aria-label={`${sku.active === false ? 'Reativar' : 'Desativar'} variação ${sku.skuCode}`}
+                                      >
+                                        <Power className="w-3 h-3" />
+                                      </button>
                                     )}
                                   </div>
                                   {ebook && (
@@ -1568,6 +1655,23 @@ export default function CatalogPage() {
                               title="Editar Produto"
                             >
                               <Edit2 className="w-4 h-4 text-muted-foreground hover:text-foreground" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className={`h-8 w-8 p-0 ${prod.active ? 'text-muted-foreground' : 'text-amber-600'}`}
+                              disabled={togglingId === prod.id}
+                              onClick={() => handleToggleProduct(prod)}
+                              title={
+                                !prod.active
+                                  ? 'Reativar na loja'
+                                  : isKitProduct(prod)
+                                    ? 'Desativar kit (sai da loja e do PDV)'
+                                    : 'Desativar na loja (no PDV, desative as variações)'
+                              }
+                              aria-label={`${prod.active ? 'Desativar' : 'Reativar'} ${prod.title}`}
+                            >
+                              <Power className="w-4 h-4" />
                             </Button>
                             <Button
                               variant="ghost"
