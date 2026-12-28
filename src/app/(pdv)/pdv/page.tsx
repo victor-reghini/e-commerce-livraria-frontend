@@ -105,7 +105,8 @@ function PdvWorkspaceContent() {
       const merged = allCat.map((item) =>
         withPriceOfDay({ ...item, eventPrice: localPrices[item.id] ?? item.eventPrice })
       );
-      merged.sort((a, b) => b.stock - a.stock || a.title.localeCompare(b.title, 'pt-BR'));
+      // Com saldo igual, o ativo vem antes: o mesmo ISBN pode estar em um cadastro antigo, já desativado
+      merged.sort((a, b) => b.stock - a.stock || Number(!!a.inactive) - Number(!!b.inactive) || a.title.localeCompare(b.title, 'pt-BR'));
       setCatalogItems(merged);
       setOfflineSales(
         compId ? allSales.filter((s) => s.companyId === compId) : allSales
@@ -177,6 +178,8 @@ function PdvWorkspaceContent() {
             promotionEndsOn: item.promotionEndsOn || undefined,
             eventPrice: localEventPrices[item.skuId] ?? item.eventPrice ?? undefined,
             stock: item.availableStock,
+            inactive: item.active === false,
+            physicalStock: item.physicalStock,
             coverUrl: item.coverUrl || undefined,
             updatedAt: nowIso,
           })

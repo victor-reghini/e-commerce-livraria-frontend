@@ -122,7 +122,10 @@ export interface OfflineCatalogItem {
   eventPrice?: number | null;
   coverUrl?: string | null;
   physicalStock: number;
+  /** Zero para item desativado. */
   availableStock: number;
+  /** false: desativado no Catálogo, aparece só para consulta. */
+  active?: boolean;
 }
 
 export interface OfflineCatalogSyncResponse {

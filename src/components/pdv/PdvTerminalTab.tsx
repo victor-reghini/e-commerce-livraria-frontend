@@ -115,17 +115,15 @@ export function PdvTerminalTab({
 
   const filteredCatalog = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return catalogItems
-      .filter((item) => item.stock > 0 || !q)
-      .filter((item) => {
-        if (!q) return item.stock > 0;
-        return (
-          item.title.toLowerCase().includes(q) ||
-          item.sku.toLowerCase().includes(q) ||
-          (item.ean || '').toLowerCase().includes(q) ||
-          (item.isbn || '').toLowerCase().includes(q)
-        );
-      });
+    return catalogItems.filter((item) => {
+      if (!q) return item.stock > 0;
+      return (
+        item.title.toLowerCase().includes(q) ||
+        item.sku.toLowerCase().includes(q) ||
+        (item.ean || '').toLowerCase().includes(q) ||
+        (item.isbn || '').toLowerCase().includes(q)
+      );
+    });
   }, [catalogItems, query]);
 
   const {
@@ -139,6 +137,11 @@ export function PdvTerminalTab({
   } = usePagination(filteredCatalog, 12);
 
   const addToCart = (item: LocalCatalogItem) => {
+    if (item.inactive) {
+      sound.playError();
+      onError(`"${item.title}" está desativado: aparece só para consulta e não pode ser vendido.`);
+      return;
+    }
     if (item.stock <= 0) {
       sound.playError();
       onError(`SKU ${item.sku} está sem estoque disponível nesta unidade.`);
@@ -193,12 +196,20 @@ export function PdvTerminalTab({
       setQuery('');
       return;
     }
-    if (filteredCatalog.length === 1) {
-      addToCart(filteredCatalog[0]);
+    // Vale o que dá para vender; sem saldo ou desativado só respondem quando não há outro
+    const inStock = filteredCatalog.filter((i) => i.stock > 0);
+    const active = filteredCatalog.filter((i) => !i.inactive);
+    const matches = [inStock, active].find((list) => list.length > 0) ?? filteredCatalog;
+    if (matches.length === 1) {
+      addToCart(matches[0]);
       setQuery('');
       return;
     }
     sound.playError();
+    if (matches.length > 1) {
+      onError(`Mais de um livro encontrado para "${rawCode.trim()}": escolha na lista.`);
+      return;
+    }
     onError(`Código "${rawCode}" não localizado no catálogo sincronizado.`);
   };
 
@@ -465,7 +476,7 @@ export function PdvTerminalTab({
             <PdvProductGridSkeleton count={6} />
           ) : filteredCatalog.length === 0 ? (
             <div className="sm:col-span-2 p-8 text-center rounded-2xl bg-white dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 text-xs">
-              Nenhum produto com saldo em estoque encontrado para esta busca.
+              {query.trim() ? 'Nenhum produto encontrado para esta busca.' : 'Nenhum produto com saldo nesta unidade.'}
             </div>
           ) : (
             paginatedCatalog.map((item) => {
@@ -483,7 +494,11 @@ export function PdvTerminalTab({
                   key={item.id}
                   type="button"
                   onClick={() => addToCart(item)}
-                  className="text-left p-3 rounded-xl bg-white dark:bg-slate-800/70 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-emerald-500/50 transition flex gap-3 items-stretch"
+                  className={`text-left p-3 rounded-xl border transition flex gap-3 items-stretch ${
+                    item.inactive
+                      ? 'bg-slate-100 dark:bg-slate-900/60 border-dashed border-slate-300 dark:border-slate-600'
+                      : 'bg-white dark:bg-slate-800/70 hover:bg-slate-100 dark:hover:bg-slate-800 border-slate-200 dark:border-slate-700 hover:border-emerald-500/50'
+                  }`}
                 >
                   {item.coverUrl ? (
                     <div className="w-14 h-20 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 overflow-hidden shrink-0">
@@ -515,12 +530,17 @@ export function PdvTerminalTab({
                               : 'border-red-500/40 text-red-700 dark:text-red-400'
                           }`}
                         >
-                          Est: {item.stock}
+                          Est: {item.inactive ? (item.physicalStock ?? 0) : item.stock}
                         </Badge>
                       </div>
                       <p className="text-xs font-medium text-slate-900 dark:text-white line-clamp-2 mt-1">
                         {item.title}
                       </p>
+                      {item.inactive && (
+                        <p className="text-[11px] font-semibold text-amber-800 dark:text-amber-300 mt-1">
+                          Desativado: só para consulta
+                        </p>
+                      )}
                     </div>
 
                     <div className="pt-1.5 border-t border-slate-200 dark:border-slate-700/60 space-y-1">
