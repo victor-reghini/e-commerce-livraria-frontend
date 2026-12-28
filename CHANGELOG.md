@@ -11,6 +11,9 @@ e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 > Publique **depois** do backend. Guias de uso para a equipe: `deploy/docs/ADMIN.md` §16, no repositório do backend.
 
+### Lista de produtos nas telas da equipe
+- **Corrigido:** Feiras & Stands e Estoque mostravam só os 500 primeiros produtos em ordem alfabética; Catálogo, 700; Orçamentos, 500 ativos. Agora carregam todos.
+
 ### Turno do caixa
 - **Corrigido:** a tela recusava qualquer sangria com o turno aberto. Agora quem valida o valor é a API.
 - **Alterado:** o cartão "Saldo Esperado Gaveta", que mostrava sempre R$ 0,00, virou "Fundo de Troco". O valor esperado só aparece depois do fechamento.

@@ -163,7 +163,7 @@ export default function BudgetsAdminPage() {
     try {
       const [bList, pList] = await Promise.all([
         budgetsApi.listBudgets(0, 100),
-        catalogApi.listProducts({ active: true, size: 500 }).catch(() => [] as Product[]),
+        catalogApi.listAllProducts({ active: true }).catch(() => [] as Product[]),
       ]);
       setBudgets(Array.isArray(bList) ? bList : []);
       setProducts(Array.isArray(pList) ? pList : []);
