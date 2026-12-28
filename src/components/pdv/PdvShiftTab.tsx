@@ -120,12 +120,6 @@ export function PdvShiftTab({
       setMovError('Informe um valor maior que R$ 0,00.');
       return;
     }
-    if (movementModal === 'BLEED' && movAmount > currentShift.expectedBalance) {
-      setMovError(
-        `Sangria não pode exceder o saldo esperado em gaveta (${formatCurrencyBRL(currentShift.expectedBalance)}).`
-      );
-      return;
-    }
     setIsSubmittingMov(true);
     try {
       const updated =
@@ -176,7 +170,7 @@ export function PdvShiftTab({
     if (reason === null) return;
     try {
       await posApi.cancelSale(sale.id, reason);
-      onSuccess(`Venda ${sale.saleNumber} cancelada com estorno de estoque.`);
+      onSuccess(`Venda ${sale.saleNumber} cancelada. O estoque voltou e o valor saiu do caixa aberto.`);
       onRefreshAll();
     } catch (err) {
       onError(extractErr(err, 'Erro ao cancelar venda.'));
@@ -224,7 +218,7 @@ export function PdvShiftTab({
                 <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-900/80">
                   <span className="text-slate-600 dark:text-slate-400 block">Esperado</span>
                   <strong className="text-sm text-slate-900 dark:text-white">
-                    {formatCurrencyBRL(lastClosedShift.expectedBalance)}
+                    {formatCurrencyBRL(lastClosedShift.expectedBalance ?? 0)}
                   </strong>
                 </div>
                 <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-900/80">
@@ -312,9 +306,9 @@ export function PdvShiftTab({
 
           <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
             <div className="p-4 rounded-xl bg-white dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
-              <span className="text-[11px] text-slate-600 dark:text-slate-400 block">Saldo Esperado Gaveta</span>
+              <span className="text-[11px] text-slate-600 dark:text-slate-400 block">Fundo de Troco</span>
               <strong className="text-lg text-emerald-700 dark:text-emerald-400">
-                {formatCurrencyBRL(currentShift.expectedBalance)}
+                {formatCurrencyBRL(currentShift.openingBalance)}
               </strong>
             </div>
             <div className="p-4 rounded-xl bg-white dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
@@ -471,7 +465,11 @@ export function PdvShiftTab({
                     <td className="py-2 font-mono">{sh.shiftNumber}</td>
                     <td className="py-2">{sh.status}</td>
                     <td className="py-2 text-right">{formatCurrencyBRL(sh.openingBalance)}</td>
-                    <td className="py-2 text-right">{formatCurrencyBRL(sh.expectedBalance)}</td>
+                    <td className="py-2 text-right">
+                      {sh.expectedBalance !== null && sh.expectedBalance !== undefined
+                        ? formatCurrencyBRL(sh.expectedBalance)
+                        : '-'}
+                    </td>
                     <td className="py-2 text-right">
                       {sh.actualBalance !== null && sh.actualBalance !== undefined
                         ? formatCurrencyBRL(sh.actualBalance)

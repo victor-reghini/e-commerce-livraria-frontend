@@ -117,7 +117,7 @@ src/
   - Configuração de Service Worker, web manifest e sincronização delta do catálogo (`GET /api/v1/pos/sync/catalog?companyId={id}&updatedSince={ts}`).
 - [x] **Controle de Turno de Caixa**:
   - Abertura de caixa informando fundo de troco (`POST /api/v1/pos/shifts/open`).
-  - Ações de Suprimento e Sangria (validação impedindo sangria maior que o saldo em gaveta).
+  - Ações de Suprimento e Sangria (a API recusa sangria maior que o saldo em gaveta).
   - Fechamento Cego de Turno com apuração de divergência/quebra (`POST /api/v1/pos/shifts/{id}/close`).
 - [x] **Frente de Caixa (Terminal PDV)**:
   - Bipagem ultra-rápida via câmera integrada (`@zxing/library`) e leitor laser USB com atalhos (`F2: busca`, `F4: pagamento`, `ESC: cancelar`).

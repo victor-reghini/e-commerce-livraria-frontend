@@ -11,6 +11,10 @@ e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 > Publique **depois** do backend. Guias de uso para a equipe: `deploy/docs/ADMIN.md` §16, no repositório do backend.
 
+### Turno do caixa
+- **Corrigido:** a tela recusava qualquer sangria com o turno aberto. Agora quem valida o valor é a API.
+- **Alterado:** o cartão "Saldo Esperado Gaveta", que mostrava sempre R$ 0,00, virou "Fundo de Troco". O valor esperado só aparece depois do fechamento.
+
 ### PDV, preços e telas da equipe
 - **Corrigido:** abrir ou recarregar a loja já logado não gera mais o erro 418 do React nem redesenha a página inteira.
 - **Corrigido:** o CEP já informado volta preenchido ao recarregar o checkout, a página do produto e o carrinho, também para quem não está logado.
