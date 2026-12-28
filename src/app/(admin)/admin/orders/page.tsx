@@ -3,6 +3,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useAuthStore } from '@/lib/stores/authStore';
+import { useTenantStore } from '@/lib/stores/tenantStore';
+import { EmailResultDialog } from '@/components/orders/EmailResultDialog';
+import { printAddressLabel } from '@/lib/utils/addressLabel';
 import { canOperateBranch } from '@/lib/utils/branches';
 import { ecommerceApi } from '@/lib/api/ecommerce';
 import { budgetsApi } from '@/lib/api/budgets';
@@ -11,7 +14,7 @@ import { posApi } from '@/lib/api/pos';
 import { authApi } from '@/lib/api/auth';
 import { fiscalApi } from '@/lib/api/fiscal';
 import { datePlusDays, formatCurrencyBRL, formatDate } from '@/lib/utils/formatters';
-import type { CorporateBudget, Order, OrderPayment } from '@/types/ecommerce';
+import type { CorporateBudget, EmailResult, Order, OrderPayment } from '@/types/ecommerce';
 import type { FairEventDetail } from '@/types/events';
 import type { PosSale } from '@/types/pos';
 import type { FiscalInvoice } from '@/types/fiscal';
@@ -35,8 +38,10 @@ import {
   Eye,
   FileSpreadsheet,
   Globe,
+  Mail,
   Package,
   Plus,
+  Printer,
   Receipt,
   RefreshCw,
   Search,
@@ -325,6 +330,9 @@ export default function UnifiedOrdersAdminPage() {
   const [boletoDueDate, setBoletoDueDate] = useState(datePlusDays(30));
   const [boletoSubmitting, setBoletoSubmitting] = useState(false);
 
+  const [emailResult, setEmailResult] = useState<EmailResult | null>(null);
+  const storeName = useTenantStore((s) => s.tenantInfo?.name) ?? '';
+
   // Busy actions
   const [busyUid, setBusyUid] = useState<string | null>(null);
   const [emittingNfeOrderId, setEmittingNfeOrderId] = useState<string | null>(null);
@@ -392,7 +400,9 @@ export default function UnifiedOrdersAdminPage() {
           dueDate: payState.dueDate,
           trackingCode: order.trackingCode,
           sourceLabel: isCommercialRep
-            ? 'Fluxo B2B / Representante Comercial'
+            ? order.orderType === 'CONSIGNADA'
+              ? 'Venda consignada'
+              : 'Venda a prazo'
             : order.shippingService || 'Loja Virtual',
           itemsSummary: (order.items || []).map((it) => ({
             title: it.productTitle,
@@ -433,7 +443,7 @@ export default function UnifiedOrdersAdminPage() {
           paymentStatus: payStatus,
           paymentMethodLabel: `A prazo (${b.paymentTermsDays || 30}d)`,
           dueDate: b.dueDate,
-          sourceLabel: 'Orçamento Representante Comercial',
+          sourceLabel: b.saleType === 'CONSIGNADA' ? 'Orçamento de venda consignada' : 'Orçamento de venda a prazo',
           itemsSummary: (b.items || []).map((it) => ({
             title: it.productTitle,
             skuCode: it.skuCode,
@@ -736,6 +746,7 @@ export default function UnifiedOrdersAdminPage() {
       setShipTarget(null);
       setTrackingCode('');
       setTrackingUrl('');
+      if (updated.boletoEmail) setEmailResult(updated.boletoEmail);
       setFeedback({
         type: 'success',
         text: `Pedido ${updated.orderNumber} despachado com rastreio ${updated.trackingCode}.`,
@@ -748,6 +759,21 @@ export default function UnifiedOrdersAdminPage() {
       setFeedback({ type: 'error', text: msg });
     } finally {
       setShippingSubmitting(false);
+    }
+  };
+
+  const handleSendBoletoEmail = async (order: Order, uid: string) => {
+    setBusyUid(uid);
+    setFeedback(null);
+    try {
+      setEmailResult(await ecommerceApi.sendBoletoEmail(order.id));
+    } catch (err: unknown) {
+      const msg =
+        (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
+        'Não foi possível preparar o e-mail do boleto.';
+      setFeedback({ type: 'error', text: msg });
+    } finally {
+      setBusyUid(null);
     }
   };
 
@@ -1240,6 +1266,7 @@ export default function UnifiedOrdersAdminPage() {
       </Card>
 
       {/* Unified Detail Modal */}
+      {emailResult && <EmailResultDialog result={emailResult} onClose={() => setEmailResult(null)} />}
       {detailRecord && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-card border border-border rounded-xl shadow-2xl w-full max-w-2xl max-h-[88vh] flex flex-col overflow-hidden">
@@ -1279,9 +1306,20 @@ export default function UnifiedOrdersAdminPage() {
                     </div>
                   )}
                   {detailRecord.orderRef?.shippingAddressFormatted && (
-                    <p className="text-[11px] text-muted-foreground">
-                      {detailRecord.orderRef.shippingAddressFormatted}
-                    </p>
+                    <>
+                      <p className="text-[11px] text-muted-foreground">
+                        {detailRecord.orderRef.shippingAddressFormatted}
+                      </p>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-7 text-[11px]"
+                        onClick={() => printAddressLabel(detailRecord.orderRef!, storeName)}
+                      >
+                        <Printer className="w-3 h-3 mr-1" />
+                        Imprimir etiqueta de endereço
+                      </Button>
+                    </>
                   )}
                 </div>
 
@@ -1312,6 +1350,20 @@ export default function UnifiedOrdersAdminPage() {
                           <Barcode className="w-3 h-3 mr-1" />
                           Editar Vencimento / Reemitir Boleto
                         </Button>
+                        {detailRecord.orderRef.payments?.some(
+                          (p) => p.paymentMethod === 'FATURAMENTO_A_PRAZO' && p.status === 'PENDENTE'
+                        ) && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-7 text-[11px]"
+                            isLoading={busyUid === detailRecord.uid}
+                            onClick={() => handleSendBoletoEmail(detailRecord.orderRef!, detailRecord.uid)}
+                          >
+                            <Mail className="w-3 h-3 mr-1" />
+                            Enviar boleto por e-mail
+                          </Button>
+                        )}
                         <Button
                           size="sm"
                           className="h-7 text-[11px]"

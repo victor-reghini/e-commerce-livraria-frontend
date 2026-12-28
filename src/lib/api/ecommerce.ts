@@ -3,6 +3,7 @@ import type { Product } from '@/types/catalog';
 import type {
   CartResponse,
   CheckoutRequest,
+  EmailResult,
   Order,
   ShippingQuote,
 } from '@/types/ecommerce';
@@ -126,6 +127,11 @@ export const ecommerceApi = {
 
   async getOrder(id: string): Promise<Order> {
     const response = await apiClient.get<Order>(`/api/v1/ecommerce/orders/${id}`);
+    return response.data;
+  },
+
+  async sendBoletoEmail(id: string): Promise<EmailResult> {
+    const response = await apiClient.post<EmailResult>(`/api/v1/ecommerce/orders/${id}/boleto-email`);
     return response.data;
   },
 

@@ -6,7 +6,7 @@ import { catalogApi } from '@/lib/api/catalog';
 import { useAuthStore } from '@/lib/stores/authStore';
 import { datePlusDays, formatCEP, formatCurrencyBRL, formatDate, formatDocument } from '@/lib/utils/formatters';
 import type { Product } from '@/types/catalog';
-import type { BudgetStatus, CorporateBudget, CreditStatus, EmailResult } from '@/types/ecommerce';
+import type { BudgetStatus, CorporateBudget, CreditStatus, EmailResult, OrderType } from '@/types/ecommerce';
 import type { Branch } from '@/types/auth';
 import { authApi } from '@/lib/api/auth';
 import { canOperateBranch } from '@/lib/utils/branches';
@@ -70,6 +70,7 @@ const EMPTY_FORM = {
   discount: 0,
   shippingAmount: 0,
   notes: '',
+  saleType: 'VENDA_A_PRAZO' as OrderType,
   companyId: '',
   street: '',
   number: '',
@@ -367,6 +368,7 @@ export default function BudgetsAdminPage() {
           discount: 0,
         })),
         notes: form.notes.trim() || undefined,
+        saleType: form.saleType,
         companyId: form.companyId || undefined,
         shippingAddress: {
           street: form.street.trim(),
@@ -632,6 +634,7 @@ export default function BudgetsAdminPage() {
                         </div>
                       </td>
                       <td className="px-5 py-3.5 text-xs">
+                        <div>{b.saleType === 'CONSIGNADA' ? 'Consignada' : 'A prazo'}</div>
                         <div>{b.paymentTermsDays} dias</div>
                         {b.dueDate && (
                           <div className="text-[11px] text-muted-foreground">
@@ -660,6 +663,16 @@ export default function BudgetsAdminPage() {
                             Liberado da trava
                           </div>
                         )}
+                        {b.approvalLinkExpiresAt && (
+                          <div className="text-[10px] text-muted-foreground mt-1">
+                            Link do comprador vale até {formatDate(b.approvalLinkExpiresAt)}
+                          </div>
+                        )}
+                        {b.buyerDecisionAt && (
+                          <div className="text-[10px] text-muted-foreground mt-1">
+                            Respondido por {b.buyerDecisionName} em {formatDate(b.buyerDecisionAt)}
+                          </div>
+                        )}
                         {b.mirrorSentAt && (
                           <div className="text-[10px] text-muted-foreground mt-1">
                             E-mail enviado em {formatDate(b.mirrorSentAt)}
@@ -686,7 +699,7 @@ export default function BudgetsAdminPage() {
                               onClick={() => handleSendMirror(b)}
                             >
                               <Mail className="w-3 h-3 mr-1" />
-                              Enviar espelho
+                              {b.status === 'APROVADO' ? 'Enviar espelho' : 'Enviar ao comprador'}
                             </Button>
                           )}
                           {b.status === 'RASCUNHO' && (
@@ -765,6 +778,25 @@ export default function BudgetsAdminPage() {
               </button>
             </div>
             <form onSubmit={handleCreateBudget} className="overflow-y-auto p-5 space-y-5 flex-1">
+              <div className="space-y-1">
+                <Label className="text-xs" htmlFor="budget-sale-type">
+                  Tipo de venda *
+                </Label>
+                <select
+                  id="budget-sale-type"
+                  value={form.saleType}
+                  onChange={(e) => setForm({ ...form, saleType: e.target.value as OrderType })}
+                  className="flex h-10 w-full rounded-md border border-input bg-card px-3 text-xs"
+                >
+                  <option value="VENDA_A_PRAZO">
+                    A prazo: depois da aprovação, a equipe escolhe o vencimento e fatura
+                  </option>
+                  <option value="CONSIGNADA">
+                    Consignada: quando o comprador aprova pelo link, o pedido já fica pronto para envio
+                  </option>
+                </select>
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="sm:col-span-2 space-y-1">
                   <Label className="text-xs">Razão Social *</Label>

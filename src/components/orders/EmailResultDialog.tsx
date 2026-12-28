@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import type { EmailResult } from '@/types/ecommerce';
 import { Button } from '@/components/ui/button';
-import { AlertTriangle, CheckCircle2, Copy, X } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Copy, Link2, X } from 'lucide-react';
 
 /** Resultado de um e-mail ao cliente. Quando não saiu, mostra o texto para copiar e enviar à mão. */
 export function EmailResultDialog({ result, onClose }: { result: EmailResult; onClose: () => void }) {
@@ -19,7 +19,7 @@ export function EmailResultDialog({ result, onClose }: { result: EmailResult; on
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
       <div
         role="dialog"
         aria-label="Envio ao cliente"
@@ -54,6 +54,12 @@ export function EmailResultDialog({ result, onClose }: { result: EmailResult; on
           {result.body}
         </pre>
         <div className="flex flex-wrap justify-end gap-2">
+          {result.link && (
+            <Button type="button" size="sm" variant="outline" onClick={() => copy('link', result.link!)}>
+              <Link2 className="w-3.5 h-3.5 mr-1.5" />
+              {copied === 'link' ? 'Link copiado' : 'Copiar só o link'}
+            </Button>
+          )}
           <Button type="button" size="sm" onClick={() => copy('body', result.body)}>
             <Copy className="w-3.5 h-3.5 mr-1.5" />
             {copied === 'body' ? 'Texto copiado' : 'Copiar texto'}

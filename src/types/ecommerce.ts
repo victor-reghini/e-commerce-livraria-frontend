@@ -25,6 +25,8 @@ export type OrderStatus =
 
 export type PaymentStatus = 'PENDENTE' | 'PAGO' | 'RECUSADO' | 'CANCELADO' | 'ESTORNADO';
 
+export type OrderType = 'LOJA_ONLINE' | 'VENDA_A_PRAZO' | 'CONSIGNADA';
+
 export type BudgetStatus =
   | 'RASCUNHO'
   | 'AGUARDANDO_APROVACAO'
@@ -142,6 +144,9 @@ export interface Order {
   shippedAt?: string | null;
   deliveredAt?: string | null;
   canceledAt?: string | null;
+  orderType?: OrderType;
+  /** Só na resposta do despacho de venda a prazo */
+  boletoEmail?: EmailResult | null;
 }
 
 export interface BudgetItem {
@@ -184,6 +189,10 @@ export interface CorporateBudget {
   mirrorSentAt?: string | null;
   lockReleaseReason?: string | null;
   lockReleasedAt?: string | null;
+  saleType?: OrderType;
+  approvalLinkExpiresAt?: string | null;
+  buyerDecisionName?: string | null;
+  buyerDecisionAt?: string | null;
 }
 
 /** Situação do CPF/CNPJ na trava de inadimplência */
@@ -205,6 +214,8 @@ export interface EmailResult {
   message: string;
   subject: string;
   body: string;
+  /** Link de aprovação do comprador */
+  link?: string | null;
 }
 
 export interface CreateBudgetRequest {
@@ -228,4 +239,5 @@ export interface CreateBudgetRequest {
   notes?: string;
   companyId?: string;
   shippingAddress: ShippingAddress;
+  saleType?: OrderType;
 }
