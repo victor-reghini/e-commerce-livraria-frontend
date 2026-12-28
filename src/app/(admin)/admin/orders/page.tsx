@@ -321,6 +321,12 @@ export default function UnifiedOrdersAdminPage() {
   const [cancelTarget, setCancelTarget] = useState<Order | null>(null);
   const [cancelReason, setCancelReason] = useState('');
   const [cancelingSubmitting, setCancelingSubmitting] = useState(false);
+  const [cancelError, setCancelError] = useState<string | null>(null);
+  const [refundedOutside, setRefundedOutside] = useState(false);
+  useEffect(() => {
+    setCancelError(null);
+    setRefundedOutside(false);
+  }, [cancelTarget]);
 
   // Editable Boleto / Invoice modal
   const [boletoModal, setBoletoModal] = useState<
@@ -801,20 +807,32 @@ export default function UnifiedOrdersAdminPage() {
     if (!cancelTarget || !cancelReason.trim()) return;
     setCancelingSubmitting(true);
     setFeedback(null);
+    setCancelError(null);
     try {
-      await ecommerceApi.cancelOrder(cancelTarget.id, cancelReason.trim());
+      const canceled = await ecommerceApi.cancelOrder(
+        cancelTarget.id,
+        cancelReason.trim(),
+        refundedOutside
+      );
+      const refunded = canceled.payments.some((p) => p.status === 'ESTORNADO');
+      const stillPaid = canceled.payments.some((p) => p.status === 'PAGO');
       setCancelTarget(null);
       setCancelReason('');
       setFeedback({
         type: 'success',
-        text: `Pedido ${cancelTarget.orderNumber} cancelado e estoque estornado.`,
+        text:
+          `Pedido ${cancelTarget.orderNumber} cancelado e estoque devolvido.` +
+          (refunded ? ' O valor foi estornado pelo Pagar.me.' : '') +
+          (stillPaid && !refundedOutside
+            ? ' O estorno não foi concluído automaticamente: confira no painel do Pagar.me se é preciso devolver o valor.'
+            : ''),
       });
       await loadAll();
     } catch (err: unknown) {
       const msg =
         (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
         'Erro ao cancelar pedido.';
-      setFeedback({ type: 'error', text: msg });
+      setCancelError(msg);
     } finally {
       setCancelingSubmitting(false);
     }
@@ -1700,7 +1718,7 @@ export default function UnifiedOrdersAdminPage() {
                   Cancelar Pedido {cancelTarget.orderNumber}
                 </h2>
                 <p className="text-xs text-muted-foreground mt-0.5">
-                  O estoque reservado será devolvido automaticamente.
+                  O estoque volta automaticamente. O que foi pago pelo Pagar.me é estornado ao cliente.
                 </p>
               </div>
               <button
@@ -1726,6 +1744,23 @@ export default function UnifiedOrdersAdminPage() {
                 className="w-full rounded-md border border-input bg-background px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-ring"
               />
             </div>
+
+            {cancelTarget.payments?.some((p) => p.status === 'PAGO') && (
+              <label className="flex items-start gap-2 text-xs">
+                <input
+                  type="checkbox"
+                  className="mt-0.5"
+                  checked={refundedOutside}
+                  onChange={(e) => setRefundedOutside(e.target.checked)}
+                />
+                Já devolvi o dinheiro de outra forma (não estornar no Pagar.me)
+              </label>
+            )}
+            {cancelError && (
+              <p role="alert" className="text-xs text-destructive">
+                {cancelError}
+              </p>
+            )}
 
             <div className="flex justify-end gap-2 pt-2">
               <Button
