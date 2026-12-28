@@ -1,6 +1,9 @@
 import { apiClient } from './client';
 import type {
+  CloseEventDayRequest,
   CreateFairEventRequest,
+  EventDayDetail,
+  EventDaysOverview,
   EventProductItemInput,
   FairEventDetail,
   FairEventStatus,
@@ -153,6 +156,32 @@ export const fairEventsApi = {
     const response = await apiClient.post<FairEventDetail>(`/api/v1/fair-events/${id}/finalize`, {
       returnDestinationCompanyId: returnDestinationCompanyId || null,
     });
+    return response.data;
+  },
+
+  async listDays(id: string): Promise<EventDaysOverview> {
+    const response = await apiClient.get<EventDaysOverview>(`/api/v1/fair-events/${id}/days`);
+    return response.data;
+  },
+
+  async getDay(id: string, date: string): Promise<EventDayDetail> {
+    const response = await apiClient.get<EventDayDetail>(`/api/v1/fair-events/${id}/days/${date}`);
+    return response.data;
+  },
+
+  async closeDay(id: string, date: string, data: CloseEventDayRequest): Promise<EventDayDetail> {
+    const response = await apiClient.post<EventDayDetail>(
+      `/api/v1/fair-events/${id}/days/${date}/close`,
+      data
+    );
+    return response.data;
+  },
+
+  async reopenDay(id: string, date: string, reason: string): Promise<EventDayDetail> {
+    const response = await apiClient.post<EventDayDetail>(
+      `/api/v1/fair-events/${id}/days/${date}/reopen`,
+      { reason }
+    );
     return response.data;
   },
 };

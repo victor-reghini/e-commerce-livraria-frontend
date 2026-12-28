@@ -1,6 +1,6 @@
 import type { FairEventDetail } from '@/types/events';
 
-function escapeHtml(text: string | null | undefined): string {
+export function escapeHtml(text: string | null | undefined): string {
   if (!text) return '';
   return text
     .replace(/&/g, '&amp;')
@@ -10,7 +10,7 @@ function escapeHtml(text: string | null | undefined): string {
     .replace(/'/g, '&#39;');
 }
 
-function formatMoney(value: number | null | undefined): string {
+export function formatMoney(value: number | null | undefined): string {
   const num = Number(value ?? 0);
   return num.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
@@ -20,7 +20,7 @@ function formatPct(value: number | null | undefined): string {
   return num.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
-function formatPeriodDate(dateStr?: string | null): string {
+export function formatPeriodDate(dateStr?: string | null): string {
   if (!dateStr) return '-';
   const parts = dateStr.split('-');
   if (parts.length === 3) {
@@ -450,6 +450,10 @@ export function exportFairEventCsv(detail: FairEventDetail): void {
   rows.push(['Total Despesas', '', detail.summary.totalExpenses.toFixed(2)]);
   rows.push(['Saldo', '', detail.summary.netBalance.toFixed(2)]);
 
+  downloadCsv(rows, `${detail.companyCode.toLowerCase()}-relatorio-evento.csv`);
+}
+
+export function downloadCsv(rows: string[][], fileName: string): void {
   const csvContent =
     '\uFEFF' +
     rows
@@ -462,7 +466,7 @@ export function exportFairEventCsv(detail: FairEventDetail): void {
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = `${detail.companyCode.toLowerCase()}-relatorio-evento.csv`;
+  link.download = fileName;
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);

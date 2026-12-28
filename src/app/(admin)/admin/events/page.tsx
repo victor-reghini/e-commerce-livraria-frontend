@@ -20,6 +20,7 @@ import type { Company } from '@/types/stock';
 import type { Product } from '@/types/catalog';
 import { EventProductsTab, type SkuCatalogEntry } from '@/components/events/EventProductsTab';
 import { EventSalesTab } from '@/components/events/EventSalesTab';
+import { EventDaysTab } from '@/components/events/EventDaysTab';
 import { EventClosingTab } from '@/components/events/EventClosingTab';
 import { EventReportTab } from '@/components/events/EventReportTab';
 import { Button } from '@/components/ui/button';
@@ -53,7 +54,7 @@ import {
 } from 'lucide-react';
 
 type StageFilter = 'ALL' | FairEventStatus;
-type WorkspaceTab = 'products' | 'sales' | 'closing' | 'report';
+type WorkspaceTab = 'products' | 'sales' | 'days' | 'closing' | 'report';
 
 const STATUS_META: Record<
   FairEventStatus,
@@ -1046,7 +1047,7 @@ export default function EventsAdminPage() {
   }
 
   // =========================================================================
-  // VIEW 2: WORKSPACE DO EVENTO (4 ESTÁGIOS + 4 ABAS)
+  // VIEW 2: WORKSPACE DO EVENTO (4 ESTÁGIOS + 5 ABAS)
   // =========================================================================
   const statusMeta = STATUS_META[detail.status];
   const isFinalized = detail.status === 'FINALIZADO';
@@ -1389,6 +1390,18 @@ export default function EventsAdminPage() {
         </button>
         <button
           type="button"
+          onClick={() => setWorkspaceTab('days')}
+          className={`flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold transition ${
+            workspaceTab === 'days'
+              ? 'bg-primary text-primary-foreground'
+              : 'bg-card border border-border text-muted-foreground hover:text-foreground'
+          }`}
+        >
+          <CalendarCheck className="w-4 h-4" />
+          Conferência Diária
+        </button>
+        <button
+          type="button"
           onClick={() => setWorkspaceTab('closing')}
           className={`flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold transition ${
             workspaceTab === 'closing'
@@ -1445,10 +1458,25 @@ export default function EventsAdminPage() {
         />
       )}
 
+      {workspaceTab === 'days' && (
+        <EventDaysTab
+          detail={detail}
+          onError={(m) => {
+            setSuccessBanner(null);
+            setErrorBanner(m);
+          }}
+          onSuccess={(m) => {
+            setErrorBanner(null);
+            setSuccessBanner(m);
+          }}
+        />
+      )}
+
       {workspaceTab === 'closing' && (
         <EventClosingTab
           detail={detail}
           mainStockCompanies={mainStockCompanies}
+          onOpenDays={() => setWorkspaceTab('days')}
           onUpdated={applyDetailUpdate}
           onError={(m) => {
             setSuccessBanner(null);
