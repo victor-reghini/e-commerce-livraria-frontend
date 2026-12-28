@@ -253,7 +253,7 @@ export default function StockAdminPage() {
     try {
       const [rawCompanies, rawProducts] = await Promise.all([
         stockApi.listCompanies(),
-        catalogApi.listProducts({ size: 500 }).catch(() => [] as Product[]),
+        catalogApi.listAllProducts().catch(() => [] as Product[]),
       ]);
       const companyList = Array.isArray(rawCompanies)
         ? rawCompanies

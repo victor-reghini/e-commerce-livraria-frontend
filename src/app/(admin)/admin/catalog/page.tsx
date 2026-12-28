@@ -225,7 +225,7 @@ export default function CatalogPage() {
     setLoadError(null);
     try {
       const [prods, cats, auts, pubs] = await Promise.all([
-        catalogApi.listProducts({ size: 700 }),
+        catalogApi.listAllProducts(),
         taxonomyApi.listCategories().catch(() => [] as Category[]),
         taxonomyApi.listAuthors().catch(() => [] as Author[]),
         taxonomyApi.listPublishers().catch(() => [] as Publisher[]),

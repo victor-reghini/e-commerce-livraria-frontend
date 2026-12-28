@@ -214,7 +214,7 @@ export default function EventsAdminPage() {
       const [eventList, rawCompanies, rawProducts] = await Promise.all([
         fairEventsApi.listEvents(),
         stockApi.listCompanies(),
-        catalogApi.listProducts({ size: 500 }).catch(() => [] as Product[]),
+        catalogApi.listAllProducts().catch(() => [] as Product[]),
       ]);
       const companyList = Array.isArray(rawCompanies)
         ? rawCompanies

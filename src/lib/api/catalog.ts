@@ -90,24 +90,17 @@ function deriveS3KeyFromUrl(imageUrl: string, fallbackKey: string): string {
 
 export const catalogApi = {
   // --- Produtos ---
-  async listProducts(params?: {
-    search?: string;
-    query?: string;
-    categoryId?: string;
-    active?: boolean;
-    page?: number;
-    size?: number;
-  }): Promise<Product[]> {
-    const response = await apiClient.get<Product[]>('/api/v1/products', {
-      params: {
-        query: params?.query ?? params?.search ?? '',
-        ...(params?.categoryId ? { categoryId: params.categoryId } : {}),
-        ...(params?.active !== undefined ? { active: params.active } : {}),
-        ...(params?.page !== undefined ? { page: params.page } : {}),
-        size: params?.size ?? 500,
-      },
-    });
-    return response.data;
+  /** Todos os produtos: busca página por página até a última. */
+  async listAllProducts(params?: { active?: boolean }): Promise<Product[]> {
+    const size = 500;
+    const byId = new Map<string, Product>(); // um título alterado durante a busca pode repetir o produto em duas páginas
+    for (let page = 0; ; page += 1) {
+      const { data } = await apiClient.get<Product[]>('/api/v1/products', {
+        params: { ...params, page, size },
+      });
+      data.forEach((p) => byId.set(p.id, p));
+      if (data.length < size) return [...byId.values()];
+    }
   },
 
   async getProductById(id: string): Promise<Product> {
