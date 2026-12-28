@@ -18,6 +18,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Pagination, usePagination } from '@/components/ui/pagination';
+import { LoadError } from '@/components/ui/load-error';
 import { BookGridSkeleton, StorefrontPageSkeleton } from '@/components/ui/skeleton';
 import {
   Sparkles,
@@ -53,6 +54,7 @@ function StoreCatalogContent() {
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [catalogFailed, setCatalogFailed] = useState(false);
   const [searchQuery, setSearchQuery] = useState(initialQuery);
   const [selectedCategoryId, setSelectedCategoryId] = useState('');
   const [quickTab, setQuickTab] = useState<QuickTab>(resolvedInitialTab);
@@ -89,8 +91,10 @@ function StoreCatalogContent() {
         size: 500,
       });
       setProducts(Array.isArray(list) ? list : []);
+      setCatalogFailed(false);
     } catch {
       setProducts([]);
+      setCatalogFailed(true);
     } finally {
       setIsLoading(false);
     }
@@ -424,6 +428,12 @@ function StoreCatalogContent() {
         {/* Product Grid */}
         {isLoading ? (
           <BookGridSkeleton count={8} />
+        ) : catalogFailed ? (
+          <LoadError
+            message="Não foi possível carregar os livros agora."
+            onRetry={() => fetchCatalog(searchQuery.trim(), selectedCategoryId)}
+            className="p-6"
+          />
         ) : visibleProducts.length === 0 ? (
           <div className="py-12 text-center text-muted-foreground text-sm border border-dashed border-border rounded-xl">
             Nenhum livro encontrado para os filtros atuais.

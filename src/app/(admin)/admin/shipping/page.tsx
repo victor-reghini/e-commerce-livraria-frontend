@@ -11,7 +11,9 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { LoadError } from '@/components/ui/load-error';
 import { ListCardsSkeleton } from '@/components/ui/skeleton';
+import { apiErrorMessage } from '@/lib/utils/apiError';
 import {
   AlertTriangle,
   Calculator,
@@ -62,6 +64,7 @@ export default function ShippingSettingsPage() {
   const [simZip, setSimZip] = useState('01310-100');
   const [simQuotes, setSimQuotes] = useState<ShippingQuote[]>([]);
   const [simulating, setSimulating] = useState(false);
+  const [simError, setSimError] = useState<string | null>(null);
 
   const loadConfig = async () => {
     setIsLoading(true);
@@ -139,14 +142,19 @@ export default function ShippingSettingsPage() {
   const handleSimulate = async (e: React.FormEvent) => {
     e.preventDefault();
     setSimulating(true);
+    setSimError(null);
     try {
       const quotes = await ecommerceApi.calculateShipping({
         destinationZip: simZip.replace(/\D/g, ''),
         sessionId: 'admin-shipping-simulator',
       });
       setSimQuotes(Array.isArray(quotes) ? quotes : []);
-    } catch {
+      if (!Array.isArray(quotes) || quotes.length === 0) {
+        setSimError('Nenhuma forma de envio atende este CEP com as regras salvas.');
+      }
+    } catch (err) {
       setSimQuotes([]);
+      setSimError(apiErrorMessage(err, 'Não foi possível consultar o frete. Tente novamente.'));
     } finally {
       setSimulating(false);
     }
@@ -547,6 +555,8 @@ export default function ShippingSettingsPage() {
             </Button>
           </form>
 
+          <LoadError message={simError} />
+
           {simQuotes.length > 0 && (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               {simQuotes.map((q) => (
@@ -557,11 +567,15 @@ export default function ShippingSettingsPage() {
                   <div>
                     <div className="font-semibold text-foreground">{q.name}</div>
                     <div className="text-[11px] text-muted-foreground">
-                      {q.deliveryDays === 0 ? 'Imediato' : `${q.deliveryDays} dia(s) úteis`}
+                      {!q.available
+                        ? q.error || 'Sem cotação para este CEP'
+                        : q.deliveryDays === 0
+                          ? 'Imediato'
+                          : `${q.deliveryDays} dia(s) úteis`}
                     </div>
                   </div>
-                  <span className="font-bold text-primary">
-                    {q.price === 0 ? 'Grátis' : formatCurrencyBRL(q.price)}
+                  <span className={`font-bold ${q.available ? 'text-primary' : 'text-destructive'}`}>
+                    {!q.available ? 'Indisponível' : q.price === 0 ? 'Grátis' : formatCurrencyBRL(q.price)}
                   </span>
                 </div>
               ))}

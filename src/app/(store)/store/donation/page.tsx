@@ -13,6 +13,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { isNotFound } from '@/lib/utils/apiError';
 import { ArrowLeft, CheckCircle2, LogIn } from 'lucide-react';
 
 const errorText = (err: unknown, fallback: string) =>
@@ -37,6 +38,8 @@ function DonationForm() {
   const [product, setProduct] = useState<Product | null>(null);
   const [sku, setSku] = useState<Sku | null>(null);
   const [loaded, setLoaded] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [person, setPerson] = useState({ name: user?.name || '', document: '', phone: '', message: '' });
   const [quantity, setQuantity] = useState(1);
   const [zip, setZip] = useState('');
@@ -58,15 +61,20 @@ function DonationForm() {
   useEffect(() => setMounted(true), []);
 
   useEffect(() => {
+    setLoaded(false);
+    setLoadFailed(false);
     ecommerceApi
       .getStoreProductBySlug(slug)
       .then((p) => {
         setProduct(p);
         setSku(p.skus.find((s) => s.id === skuId && s.distribution === 'DOACAO' && s.active !== false) ?? null);
       })
-      .catch(() => setProduct(null))
+      .catch((err) => {
+        setProduct(null);
+        setLoadFailed(!isNotFound(err));
+      })
       .finally(() => setLoaded(true));
-  }, [slug, skuId]);
+  }, [slug, skuId, loadAttempt]);
 
   const cleanZip = zip.replace(/\D/g, '');
   const digital = sku?.bindingType === 'DIGITAL_EBOOK';
@@ -128,7 +136,14 @@ function DonationForm() {
   if (!product || !sku) {
     return (
       <div className="py-16 text-center space-y-4">
-        <p className="text-sm font-medium text-foreground">Este livro não está disponível para doação.</p>
+        <p className="text-sm font-medium text-foreground">
+          {loadFailed ? 'Não foi possível carregar este livro agora.' : 'Este livro não está disponível para doação.'}
+        </p>
+        {loadFailed && (
+          <Button size="sm" className="mr-2" onClick={() => setLoadAttempt((n) => n + 1)}>
+            Tentar novamente
+          </Button>
+        )}
         <Link href="/store">
           <Button variant="outline" size="sm">
             Voltar para a Loja

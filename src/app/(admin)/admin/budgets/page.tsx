@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { budgetsApi } from '@/lib/api/budgets';
 import { catalogApi } from '@/lib/api/catalog';
 import { useAuthStore } from '@/lib/stores/authStore';
@@ -18,7 +18,9 @@ import { Input } from '@/components/ui/input';
 import { CurrencyInput } from '@/components/ui/currency-input';
 import { Label } from '@/components/ui/label';
 import { Pagination, usePagination } from '@/components/ui/pagination';
+import { LoadError } from '@/components/ui/load-error';
 import { TableRowsSkeleton } from '@/components/ui/skeleton';
+import { trackLoadFailures } from '@/lib/utils/loadFailures';
 import {
   FileSpreadsheet,
   Plus,
@@ -57,6 +59,8 @@ const STATUS_LABELS = Object.fromEntries(
   STATUS_FILTERS.map((s) => [s.value, s.label])
 ) as Record<BudgetStatus, string>;
 STATUS_LABELS.CANCELADO = 'Cancelado';
+
+const defaultBranchId = (branches: Branch[]) => (branches.find((b) => b.headquarters) ?? branches[0])?.id ?? '';
 
 const EMPTY_FORM = {
   corporateName: '',
@@ -130,6 +134,8 @@ export default function BudgetsAdminPage() {
     message: string;
   } | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [budgetsFailed, setBudgetsFailed] = useState(false);
+  const [productsError, setProductsError] = useState<string | null>(null);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
 
   // Create Modal
@@ -137,7 +143,10 @@ export default function BudgetsAdminPage() {
   const [isSaving, setIsSaving] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
   const [branches, setBranches] = useState<Branch[]>([]);
+  const [branchesFailed, setBranchesFailed] = useState(false);
   const [formCredit, setFormCredit] = useState<CreditStatus | null>(null);
+  const [formCreditFailed, setFormCreditFailed] = useState(false);
+  const [creditAttempt, setCreditAttempt] = useState(0);
   const [draftItems, setDraftItems] = useState<DraftBudgetItem[]>([]);
   const [itemSearch, setItemSearch] = useState('');
   const [selectedSkuId, setSelectedSkuId] = useState('');
@@ -153,6 +162,7 @@ export default function BudgetsAdminPage() {
   const [invoiceDueDate, setInvoiceDueDate] = useState('');
   const [invoicing, setInvoicing] = useState(false);
   const [viewingCredit, setViewingCredit] = useState<CreditStatus | null>(null);
+  const [viewingCreditFailed, setViewingCreditFailed] = useState(false);
   const [releaseReason, setReleaseReason] = useState('');
   const [releasing, setReleasing] = useState(false);
   const [emailResult, setEmailResult] = useState<EmailResult | null>(null);
@@ -160,14 +170,18 @@ export default function BudgetsAdminPage() {
 
   const loadData = async () => {
     setIsLoading(true);
+    const { orElse, message } = trackLoadFailures();
     try {
       const [bList, pList] = await Promise.all([
         budgetsApi.listBudgets(0, 100),
-        catalogApi.listAllProducts({ active: true }).catch(() => [] as Product[]),
+        orElse('livros', catalogApi.listAllProducts({ active: true }), null),
       ]);
       setBudgets(Array.isArray(bList) ? bList : []);
-      setProducts(Array.isArray(pList) ? pList : []);
+      if (Array.isArray(pList)) setProducts(pList);
+      setProductsError(message('Sem eles não é possível incluir itens no orçamento.'));
+      setBudgetsFailed(false);
     } catch (err) {
+      setBudgetsFailed(true);
       setActionError(extractErr(err, 'Falha ao carregar orçamentos B2B.').message);
     } finally {
       setIsLoading(false);
@@ -178,16 +192,25 @@ export default function BudgetsAdminPage() {
     loadData();
   }, []);
 
-  useEffect(() => {
-    authApi
-      .getCompanies()
-      .then((list) => setBranches(list.filter((c) => c.active !== false && canOperateBranch(user, c.id))))
-      .catch(() => setBranches([]));
+  const loadBranches = useCallback(async () => {
+    try {
+      const list = (await authApi.getCompanies()).filter((c) => c.active !== false && canOperateBranch(user, c.id));
+      setBranches(list);
+      setBranchesFailed(false);
+      setForm((prev) => (prev.companyId ? prev : { ...prev, companyId: defaultBranchId(list) }));
+    } catch {
+      setBranchesFailed(true);
+    }
   }, [user]);
+
+  useEffect(() => {
+    loadBranches();
+  }, [loadBranches]);
 
   // Situação do cliente assim que o CPF/CNPJ fica completo
   const documentDigits = form.cnpj.replace(/\D/g, '');
   useEffect(() => {
+    setFormCreditFailed(false);
     if (!isCreateOpen || (documentDigits.length !== 11 && documentDigits.length !== 14)) {
       setFormCredit(null);
       return;
@@ -196,11 +219,15 @@ export default function BudgetsAdminPage() {
     budgetsApi
       .creditStatus(documentDigits)
       .then((c) => current && setFormCredit(c))
-      .catch(() => current && setFormCredit(null));
+      .catch(() => {
+        if (!current) return;
+        setFormCredit(null);
+        setFormCreditFailed(true);
+      });
     return () => {
       current = false;
     };
-  }, [documentDigits, isCreateOpen]);
+  }, [documentDigits, isCreateOpen, creditAttempt]);
 
   const viewingDocument =
     viewingBudget && ['RASCUNHO', 'AGUARDANDO_APROVACAO', 'APROVADO'].includes(viewingBudget.status)
@@ -208,17 +235,18 @@ export default function BudgetsAdminPage() {
       : null;
   useEffect(() => {
     setViewingCredit(null);
+    setViewingCreditFailed(false);
     setReleaseReason('');
     if (!viewingDocument) return;
     let current = true;
     budgetsApi
       .creditStatus(viewingDocument)
       .then((c) => current && setViewingCredit(c))
-      .catch(() => {});
+      .catch(() => current && setViewingCreditFailed(true));
     return () => {
       current = false;
     };
-  }, [viewingDocument]);
+  }, [viewingDocument, creditAttempt]);
 
   const handleReleaseLock = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -309,7 +337,7 @@ export default function BudgetsAdminPage() {
   }, [budgets]);
 
   const handleOpenCreate = () => {
-    setForm({ ...EMPTY_FORM, companyId: (branches.find((b) => b.headquarters) ?? branches[0])?.id ?? '' });
+    setForm({ ...EMPTY_FORM, companyId: defaultBranchId(branches) });
     setFormCredit(null);
     setDraftItems([]);
     setItemSearch('');
@@ -545,14 +573,14 @@ export default function BudgetsAdminPage() {
         <Card>
           <CardContent className="p-4">
             <span className="text-xs text-muted-foreground">Total de Orçamentos</span>
-            <div className="text-2xl font-bold text-foreground mt-1">{kpis.totalCount}</div>
+            <div className="text-2xl font-bold text-foreground mt-1">{budgetsFailed ? '-' : kpis.totalCount}</div>
           </CardContent>
         </Card>
         <Card>
           <CardContent className="p-4">
             <span className="text-xs text-muted-foreground">Em Aprovação / Aprovados</span>
             <div className="text-2xl font-bold text-amber-600 dark:text-amber-400 mt-1">
-              {formatCurrencyBRL(kpis.pipelineValue)}
+              {budgetsFailed ? '-' : formatCurrencyBRL(kpis.pipelineValue)}
             </div>
           </CardContent>
         </Card>
@@ -560,7 +588,7 @@ export default function BudgetsAdminPage() {
           <CardContent className="p-4">
             <span className="text-xs text-muted-foreground">Faturados a Prazo</span>
             <div className="text-2xl font-bold text-emerald-600 dark:text-emerald-400 mt-1">
-              {formatCurrencyBRL(kpis.invoicedValue)}
+              {budgetsFailed ? '-' : formatCurrencyBRL(kpis.invoicedValue)}
             </div>
           </CardContent>
         </Card>
@@ -617,7 +645,9 @@ export default function BudgetsAdminPage() {
                 ) : filteredBudgets.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="px-5 py-12 text-center text-muted-foreground text-xs">
-                      Nenhum orçamento B2B cadastrado para os filtros selecionados.
+                      {budgetsFailed
+                        ? 'Os orçamentos não foram carregados. Clique em "Atualizar" para tentar de novo.'
+                        : 'Nenhum orçamento B2B cadastrado para os filtros selecionados.'}
                     </td>
                   </tr>
                 ) : (
@@ -821,6 +851,12 @@ export default function BudgetsAdminPage() {
               </div>
 
               {formCredit && <CreditLockNotice credit={formCredit} />}
+              {formCreditFailed && (
+                <LoadError
+                  message="Não foi possível verificar se este cliente tem boletos em aberto (trava de inadimplência)."
+                  onRetry={() => setCreditAttempt((n) => n + 1)}
+                />
+              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="space-y-1">
@@ -969,6 +1005,12 @@ export default function BudgetsAdminPage() {
                     />
                   </div>
                 </div>
+                {branchesFailed && branches.length === 0 && (
+                  <LoadError
+                    message="Não foi possível carregar as filiais. Sem escolher uma, o orçamento sai pela matriz."
+                    onRetry={loadBranches}
+                  />
+                )}
                 {branches.length > 1 && (
                   <div className="space-y-1">
                     <Label className="text-xs" htmlFor="budget-branch">
@@ -995,6 +1037,7 @@ export default function BudgetsAdminPage() {
                 <Label className="text-xs font-bold uppercase text-primary block">
                   Itens do Orçamento ({draftItems.length})
                 </Label>
+                <LoadError message={productsError} onRetry={loadData} />
                 <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
                   <div className="sm:col-span-5 space-y-1">
                     <Label className="text-[11px]">Buscar / Selecionar Livro</Label>
@@ -1152,6 +1195,13 @@ export default function BudgetsAdminPage() {
                   <span className="text-muted-foreground block">Entrega</span>
                   <strong>{viewingBudget.shippingAddressFormatted}</strong>
                 </div>
+              )}
+
+              {viewingCreditFailed && !viewingBudget.lockReleasedAt && (
+                <LoadError
+                  message="Não foi possível verificar se este cliente tem boletos em aberto (trava de inadimplência)."
+                  onRetry={() => setCreditAttempt((n) => n + 1)}
+                />
               )}
 
               {viewingBudget.lockReleasedAt ? (

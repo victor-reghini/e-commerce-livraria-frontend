@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { LoadError } from '@/components/ui/load-error';
 import { ListCardsSkeleton } from '@/components/ui/skeleton';
 import {
   AlertTriangle,
@@ -70,6 +71,7 @@ export default function PagarmeSettingsPage() {
   const [apiKeyPreview, setApiKeyPreview] = useState<string | undefined>();
   const [hasWebhookSecret, setHasWebhookSecret] = useState(false);
   const [mode, setMode] = useState<PaymentMode | undefined>();
+  const [modeFailed, setModeFailed] = useState(false);
   const [webhookUrl, setWebhookUrl] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
@@ -81,8 +83,10 @@ export default function PagarmeSettingsPage() {
   const loadMode = async () => {
     try {
       setMode((await settingsApi.getPublicStoreConfig()).paymentOptions?.mode);
+      setModeFailed(false);
     } catch {
       setMode(undefined);
+      setModeFailed(true);
     }
   };
 
@@ -215,6 +219,13 @@ export default function PagarmeSettingsPage() {
           </Button>
         </div>
       </div>
+
+      {modeFailed && (
+        <LoadError
+          message="Não foi possível consultar se a loja está em modo de teste ou cobrando de verdade."
+          onRetry={loadMode}
+        />
+      )}
 
       {mode && (
         <div role="status" className={`p-4 rounded-lg border text-sm ${MODE_NOTICES[mode].className}`}>

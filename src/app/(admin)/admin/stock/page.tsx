@@ -24,7 +24,9 @@ import { Label } from '@/components/ui/label';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Pagination, usePagination } from '@/components/ui/pagination';
+import { LoadError } from '@/components/ui/load-error';
 import { TableRowsSkeleton } from '@/components/ui/skeleton';
+import { stockQtyLabel, stockQueryBlock, trackLoadFailures, type QueryState } from '@/lib/utils/loadFailures';
 import {
   Boxes,
   Truck,
@@ -140,6 +142,8 @@ export default function StockAdminPage() {
   const { user, activeBranchId } = useAuthStore();
   const [activeTab, setActiveTab] = useState<StockTab>('transfers');
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
+  // O aviso pode ser fechado; a tabela continua dizendo que a lista não foi carregada
+  const [failedLists, setFailedLists] = useState({ base: false, transfers: false, movements: false });
   const [successBanner, setSuccessBanner] = useState<string | null>(null);
 
   // Shared datasets
@@ -178,7 +182,8 @@ export default function StockAdminPage() {
   const [skuQuantityToAdd, setSkuQuantityToAdd] = useState(1);
   const [isSubmittingTransfer, setIsSubmittingTransfer] = useState(false);
   const [transferOriginStockMap, setTransferOriginStockMap] = useState<Record<string, number>>({});
-  const [isLoadingTransferOriginStock, setIsLoadingTransferOriginStock] = useState(false);
+  const [originStockQuery, setOriginStockQuery] = useState<QueryState>('loading');
+  const [originStockAttempt, setOriginStockAttempt] = useState(0);
   const [transferQtyError, setTransferQtyError] = useState<string | null>(null);
   const [transferItemQtyErrors, setTransferItemQtyErrors] = useState<Record<string, string>>({});
 
@@ -250,11 +255,14 @@ export default function StockAdminPage() {
 
   const loadBaseData = useCallback(async () => {
     setIsLoadingBase(true);
+    const { orElse, message } = trackLoadFailures();
     try {
       const [rawCompanies, rawProducts] = await Promise.all([
         stockApi.listCompanies(),
-        catalogApi.listAllProducts().catch(() => [] as Product[]),
+        orElse('produtos', catalogApi.listAllProducts(), null),
       ]);
+      const productsError = message('Sem eles não é possível montar uma remessa. Atualize a página.');
+      if (productsError) setErrorBanner(productsError);
       const companyList = Array.isArray(rawCompanies)
         ? rawCompanies
         : (rawCompanies as unknown as { content?: Company[] })?.content ?? [];
@@ -263,7 +271,8 @@ export default function StockAdminPage() {
         : (rawProducts as unknown as { content?: Product[] })?.content ?? [];
 
       setCompanies(companyList);
-      setProducts(productList);
+      if (rawProducts) setProducts(productList);
+      setFailedLists((prev) => ({ ...prev, base: false }));
 
       const activeOnly = companyList.filter((c) => c.active && canOperateBranch(user, c.id));
       if (activeOnly.length > 0) {
@@ -277,6 +286,7 @@ export default function StockAdminPage() {
       }
     } catch (err) {
       setErrorBanner(extractErrorMessage(err, 'Falha ao carregar filiais e catálogo.'));
+      setFailedLists((prev) => ({ ...prev, base: true }));
     } finally {
       setIsLoadingBase(false);
     }
@@ -287,7 +297,11 @@ export default function StockAdminPage() {
     try {
       const data = await stockApi.listTransfers(transferCompanyFilter || undefined);
       setTransfers(Array.isArray(data) ? data : []);
+      setFailedLists((prev) => ({ ...prev, transfers: false }));
     } catch (err) {
+      // A lista anterior pode ser de outra filial
+      setTransfers([]);
+      setFailedLists((prev) => ({ ...prev, transfers: true }));
       setErrorBanner(extractErrorMessage(err, 'Falha ao carregar transferências de estoque.'));
     } finally {
       setIsLoadingTransfers(false);
@@ -304,7 +318,10 @@ export default function StockAdminPage() {
         size: LEDGER_PAGE_SIZE,
       });
       setMovements(Array.isArray(data) ? data : []);
+      setFailedLists((prev) => ({ ...prev, movements: false }));
     } catch (err) {
+      setMovements([]);
+      setFailedLists((prev) => ({ ...prev, movements: true }));
       setErrorBanner(extractErrorMessage(err, 'Falha ao carregar extrato do ledger.'));
     } finally {
       setIsLoadingMovements(false);
@@ -329,28 +346,30 @@ export default function StockAdminPage() {
       return;
     }
     let active = true;
-    setIsLoadingTransferOriginStock(true);
+    setOriginStockQuery('loading');
     stockApi
       .getCompanyAvailableStock(transferForm.originCompanyId)
       .then((map) => {
         if (!active) return;
         const enriched = enrichStockMapWithBundles(map, products);
         setTransferOriginStockMap(enriched);
+        setOriginStockQuery('ok');
         setTransferQtyError(null);
         setTransferItemQtyErrors((prev) =>
           transferForm.items.length > 0 ? validateItemsAgainstStock(transferForm.items, enriched) : prev
         );
       })
       .catch(() => {
-        if (active) setTransferOriginStockMap({});
-      })
-      .finally(() => {
-        if (active) setIsLoadingTransferOriginStock(false);
+        if (!active) return;
+        setTransferOriginStockMap({});
+        setOriginStockQuery('failed');
+        setTransferQtyError(null);
+        setTransferItemQtyErrors({});
       });
     return () => {
       active = false;
     };
-  }, [isCreateTransferOpen, transferForm.originCompanyId]);
+  }, [isCreateTransferOpen, transferForm.originCompanyId, originStockAttempt]);
 
   // --- Transfers Handlers ---
   const handleOpenCreateTransfer = () => {
@@ -377,6 +396,11 @@ export default function StockAdminPage() {
     const sku = skuCatalog.list.find((s) => s.id === selectedSkuToAdd);
     if (!sku) return;
 
+    const blocked = stockQueryBlock(originStockQuery);
+    if (blocked) {
+      setTransferQtyError(blocked);
+      return;
+    }
     const selectedAvailable = transferOriginStockMap[sku.id] ?? 0;
     const alreadyAdded = transferForm.items.find((i) => i.skuId === sku.id)?.quantity ?? 0;
     if (selectedAvailable <= 0) {
@@ -450,9 +474,13 @@ export default function StockAdminPage() {
       const freshStock = await stockApi
         .getCompanyAvailableStock(transferForm.originCompanyId)
         .then((map) => enrichStockMapWithBundles(map, products))
-        .catch(() => transferOriginStockMap);
-      setTransferOriginStockMap(freshStock);
-      const stockErrors = validateItemsAgainstStock(transferForm.items, freshStock);
+        .catch(() => null);
+      // Sem o saldo, quem valida é a API ao criar a remessa
+      if (freshStock) {
+        setTransferOriginStockMap(freshStock);
+        setOriginStockQuery('ok');
+      }
+      const stockErrors = freshStock ? validateItemsAgainstStock(transferForm.items, freshStock) : {};
       if (Object.keys(stockErrors).length > 0) {
         setTransferItemQtyErrors(stockErrors);
         setErrorBanner('Corrija a quantidade dos itens destacados abaixo antes de criar a remessa.');
@@ -735,6 +763,7 @@ export default function StockAdminPage() {
             variant="outline"
             size="sm"
             onClick={() => {
+              setErrorBanner(null);
               loadBaseData();
               if (activeTab === 'transfers') loadTransfers();
               if (activeTab === 'ledger') loadMovements();
@@ -794,7 +823,7 @@ export default function StockAdminPage() {
           }`}
         >
           <Truck className="w-4 h-4" />
-          Remessas & Romaneios ({transfers.length})
+          Remessas & Romaneios{failedLists.transfers ? '' : ` (${transfers.length})`}
         </button>
         <button
           onClick={() => setActiveTab('companies')}
@@ -887,7 +916,9 @@ export default function StockAdminPage() {
                     ) : filteredTransfers.length === 0 ? (
                       <tr>
                         <td colSpan={7} className="px-6 py-12 text-center text-muted-foreground">
-                          Nenhuma transferência encontrada. Clique em &quot;Nova Remessa&quot; para criar uma.
+                          {failedLists.transfers
+                            ? 'As remessas não foram carregadas. Clique em "Atualizar" para tentar de novo.'
+                            : 'Nenhuma transferência encontrada. Clique em "Nova Remessa" para criar uma.'}
                         </td>
                       </tr>
                     ) : (
@@ -1027,7 +1058,9 @@ export default function StockAdminPage() {
                   ) : visibleCompanies.length === 0 ? (
                     <tr>
                       <td colSpan={6} className="px-6 py-12 text-center text-muted-foreground">
-                        Nenhuma filial ou stand ativo encontrado.
+                        {failedLists.base
+                          ? 'As filiais não foram carregadas. Clique em "Atualizar" para tentar de novo.'
+                          : 'Nenhuma filial ou stand ativo encontrado.'}
                       </td>
                     </tr>
                   ) : (
@@ -1205,7 +1238,9 @@ export default function StockAdminPage() {
                     ) : filteredMovements.length === 0 ? (
                       <tr>
                         <td colSpan={6} className="px-6 py-12 text-center text-muted-foreground">
-                          Nenhuma movimentação registrada para os filtros atuais.
+                          {failedLists.movements || failedLists.base
+                            ? 'O extrato não foi carregado. Clique em "Atualizar" para tentar de novo.'
+                            : 'Nenhuma movimentação registrada para os filtros atuais.'}
                         </td>
                       </tr>
                     ) : (
@@ -1364,6 +1399,12 @@ export default function StockAdminPage() {
               {/* Adicionar Itens */}
               <div className="p-4 rounded-xl border border-dashed border-border bg-muted/20 space-y-3">
                 <Label className="text-xs font-bold uppercase">Adicionar Itens à Remessa</Label>
+                {originStockQuery === 'failed' && transferForm.originCompanyId && (
+                  <LoadError
+                    message="Não foi possível consultar o estoque da filial de origem."
+                    onRetry={() => setOriginStockAttempt((n) => n + 1)}
+                  />
+                )}
                 <div className="space-y-2">
                   <select
                     value={selectedSkuToAdd}
@@ -1377,7 +1418,7 @@ export default function StockAdminPage() {
                     <option value="">Selecione um SKU...</option>
                     {skuCatalog.list.map((s) => (
                       <option key={s.id} value={s.id}>
-                        {s.skuCode} — {truncateText(s.title, 46)} ({formatCurrencyBRL(s.price)} • Disp: {transferOriginStockMap[s.id] ?? 0} un)
+                        {s.skuCode} — {truncateText(s.title, 46)} ({formatCurrencyBRL(s.price)} • Disp: {stockQtyLabel(originStockQuery, transferOriginStockMap[s.id])})
                       </option>
                     ))}
                   </select>
@@ -1395,6 +1436,7 @@ export default function StockAdminPage() {
                             type="number"
                             min={maxAddable > 0 ? 1 : 0}
                             max={Math.max(1, maxAddable)}
+                            disabled={originStockQuery !== 'ok'}
                             value={skuQuantityToAdd}
                             onFocus={(e) => e.currentTarget.select()}
                             onChange={(e) => {
@@ -1422,13 +1464,13 @@ export default function StockAdminPage() {
                           {selectedSkuToAdd && (
                             <p
                               className={`text-[10px] ${
-                                selectedAvailable === 0
+                                originStockQuery === 'ok' && selectedAvailable === 0
                                   ? 'text-destructive font-medium'
                                   : 'text-muted-foreground'
                               }`}
                             >
-                              {isLoadingTransferOriginStock
-                                ? 'Consultando saldo...'
+                              {originStockQuery !== 'ok'
+                                ? `Disponível: ${stockQtyLabel(originStockQuery, 0)}`
                                 : selectedAvailable === 0
                                 ? 'Sem estoque disponível'
                                 : `Disponível: ${maxAddable} un`}
@@ -1483,6 +1525,7 @@ export default function StockAdminPage() {
                                   type="number"
                                   min={1}
                                   max={Math.max(1, avail)}
+                                  disabled={originStockQuery !== 'ok'}
                                   value={item.quantity}
                                   onFocus={(e) => e.currentTarget.select()}
                                   onChange={(e) => {
@@ -1525,7 +1568,7 @@ export default function StockAdminPage() {
                                   }`}
                                 />
                                 <div className="text-[10px] text-muted-foreground mt-0.5">
-                                  Disp: {avail} un
+                                  Disp: {stockQtyLabel(originStockQuery, avail)}
                                 </div>
                                 {qtyErr && (
                                   <div className="text-[10px] text-destructive font-medium max-w-[140px] ml-auto whitespace-normal text-right">

@@ -13,6 +13,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Pagination, usePagination } from '@/components/ui/pagination';
 import { TableCardSkeleton } from '@/components/ui/skeleton';
+import { apiErrorMessage, apiErrorStatus } from '@/lib/utils/apiError';
 import {
   AlertTriangle,
   Ban,
@@ -169,6 +170,7 @@ export default function FiscalAdminPage() {
   }, []);
 
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [invoicesFailed, setInvoicesFailed] = useState(false);
 
   const loadFiscalData = useCallback(async () => {
     setIsLoading(true);
@@ -182,6 +184,7 @@ export default function FiscalAdminPage() {
       setInvoices(invoicesOk && Array.isArray(invoicesRes.value) ? invoicesRes.value : []);
       // Sem as notas, todo pedido pareceria pendente e poderia ser emitido de novo
       setOrders(invoicesOk && ordersOk && Array.isArray(ordersRes.value) ? ordersRes.value : []);
+      setInvoicesFailed(!invoicesOk);
       setLoadError(
         !invoicesOk
           ? 'Não foi possível carregar as notas fiscais. Os totais não valem, e os pedidos pendentes ficam ocultos para evitar emissão em dobro.'
@@ -292,11 +295,14 @@ export default function FiscalAdminPage() {
     try {
       const found = await fiscalApi.getInvoiceByAccessKey(digits);
       setSearchedInvoice(found);
-    } catch {
+    } catch (err) {
       setSearchedInvoice(null);
       setFeedback({
         type: 'error',
-        text: 'Nenhuma Nota Fiscal encontrada para a chave informada.',
+        text:
+          apiErrorStatus(err) === 404
+            ? 'Nenhuma Nota Fiscal encontrada para a chave informada.'
+            : apiErrorMessage(err, 'Não foi possível consultar a nota. Isso não quer dizer que ela não existe: tente novamente.'),
       });
     } finally {
       setSearchingKey(false);
@@ -750,7 +756,9 @@ export default function FiscalAdminPage() {
                 <TableCardSkeleton rows={6} columns={6} />
               ) : filteredInvoices.length === 0 ? (
                 <div className="p-10 text-center text-xs text-muted-foreground">
-                  Nenhuma nota fiscal encontrada para os filtros aplicados.
+                  {invoicesFailed
+                    ? 'As notas fiscais não foram carregadas.'
+                    : 'Nenhuma nota fiscal encontrada para os filtros aplicados.'}
                 </div>
               ) : (
                 <table className="w-full text-left border-collapse text-xs">
@@ -963,7 +971,9 @@ export default function FiscalAdminPage() {
             <CardContent className="p-0 overflow-x-auto">
               {orders.length === 0 ? (
                 <div className="p-8 text-center text-xs text-muted-foreground">
-                  Nenhum pedido carregado no momento.
+                  {loadError
+                    ? 'Os pedidos pendentes não foram carregados.'
+                    : 'Nenhum pedido carregado no momento.'}
                 </div>
               ) : (
                 <table className="w-full text-left border-collapse text-xs">

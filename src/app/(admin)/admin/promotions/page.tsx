@@ -20,7 +20,9 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Pagination } from '@/components/ui/pagination';
+import { LoadError } from '@/components/ui/load-error';
 import { TableRowsSkeleton } from '@/components/ui/skeleton';
+import { trackLoadFailures } from '@/lib/utils/loadFailures';
 import { AlertTriangle, BadgePercent, CheckCircle2, Download, Search, UploadCloud, X } from 'lucide-react';
 
 const STATUS: Record<PromotionStatus, { label: string; className: string; hint: string }> = {
@@ -113,6 +115,8 @@ export default function PromotionsAdminPage() {
   const [pageSize, setPageSize] = useState(50);
   const [categories, setCategories] = useState<Category[]>([]);
   const [publishers, setPublishers] = useState<Publisher[]>([]);
+  const [filtersError, setFiltersError] = useState<string | null>(null);
+  const [listFailed, setListFailed] = useState(false);
 
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -144,8 +148,12 @@ export default function PromotionsAdminPage() {
         return;
       }
       setData(result);
+      setListFailed(false);
     } catch (err) {
       if (seq !== requestSeq.current) return;
+      // Itens de outro filtro não podem ficar na tela como se fossem deste
+      setData(null);
+      setListFailed(true);
       setFeedback({ type: 'error', text: readError(err, 'Não foi possível carregar as promoções.').message });
     } finally {
       if (seq === requestSeq.current) setIsLoading(false);
@@ -156,10 +164,20 @@ export default function PromotionsAdminPage() {
     load();
   }, [load]);
 
-  useEffect(() => {
-    taxonomyApi.listCategories().then(setCategories).catch(() => setCategories([]));
-    taxonomyApi.listPublishers().then(setPublishers).catch(() => setPublishers([]));
+  const loadFilters = useCallback(async () => {
+    const { orElse, message } = trackLoadFailures();
+    const [cats, pubs] = await Promise.all([
+      orElse('categorias', taxonomyApi.listCategories(), null),
+      orElse('editoras', taxonomyApi.listPublishers(), null),
+    ]);
+    if (cats) setCategories(cats);
+    if (pubs) setPublishers(pubs);
+    setFiltersError(message('Os filtros abaixo estão incompletos.'));
   }, []);
+
+  useEffect(() => {
+    loadFilters();
+  }, [loadFilters]);
 
   /** A seleção some ao mudar o filtro: nada fora da vista deve ser alterado em lote sem o dono perceber. */
   const changeFilter = (next: Partial<PromotionFilter>) => {
@@ -379,6 +397,8 @@ export default function PromotionsAdminPage() {
         </div>
       )}
 
+      <LoadError message={filtersError} onRetry={loadFilters} />
+
       <Card>
         <CardContent className="p-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <form
@@ -410,7 +430,8 @@ export default function PromotionsAdminPage() {
             <option value="">Todas as situações</option>
             {STATUS_ORDER.map((s) => (
               <option key={s} value={s}>
-                {STATUS[s].label} ({data?.counts[s] ?? 0})
+                {STATUS[s].label}
+                {listFailed ? '' : ` (${data?.counts[s] ?? 0})`}
               </option>
             ))}
           </select>
@@ -570,7 +591,11 @@ export default function PromotionsAdminPage() {
                 ) : items.length === 0 ? (
                   <tr>
                     <td colSpan={8} className="px-6 py-10 text-center text-muted-foreground">
-                      Nenhuma variação encontrada com estes filtros.
+                      {listFailed ? (
+                        <LoadError message="As promoções não foram carregadas." onRetry={load} />
+                      ) : (
+                        'Nenhuma variação encontrada com estes filtros.'
+                      )}
                     </td>
                   </tr>
                 ) : (

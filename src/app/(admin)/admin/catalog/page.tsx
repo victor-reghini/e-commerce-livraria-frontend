@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { catalogApi } from '@/lib/api/catalog';
 import { stockApi } from '@/lib/api/stock';
 import { taxonomyApi } from '@/lib/api/taxonomy';
@@ -22,6 +22,7 @@ import type {
   ImportSpreadsheetResult,
 } from '@/types/catalog';
 import { apiErrorMessage, apiErrorStatus } from '@/lib/utils/apiError';
+import { stockQtyLabel, trackLoadFailures, type QueryState } from '@/lib/utils/loadFailures';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { CurrencyInput } from '@/components/ui/currency-input';
@@ -29,6 +30,7 @@ import { Label } from '@/components/ui/label';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Pagination, usePagination } from '@/components/ui/pagination';
+import { LoadError } from '@/components/ui/load-error';
 import { TableRowsSkeleton } from '@/components/ui/skeleton';
 import {
   Layers,
@@ -145,6 +147,9 @@ export default function CatalogPage() {
   const [publishers, setPublishers] = useState<Publisher[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [productsFailed, setProductsFailed] = useState(false);
+  const [stockQuery, setStockQuery] = useState<QueryState>('loading');
+  const [stockError, setStockError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState('');
   const [mediaFilter, setMediaFilter] = useState<
@@ -223,48 +228,58 @@ export default function CatalogPage() {
   const loadData = async () => {
     setIsLoading(true);
     setLoadError(null);
+    setProductsFailed(false);
+    const { orElse, message } = trackLoadFailures();
     try {
       const [prods, cats, auts, pubs] = await Promise.all([
         catalogApi.listAllProducts(),
-        taxonomyApi.listCategories().catch(() => [] as Category[]),
-        taxonomyApi.listAuthors().catch(() => [] as Author[]),
-        taxonomyApi.listPublishers().catch(() => [] as Publisher[]),
+        orElse('categorias', taxonomyApi.listCategories(), null),
+        orElse('autores', taxonomyApi.listAuthors(), null),
+        orElse('editoras', taxonomyApi.listPublishers(), null),
       ]);
 
       setProducts(Array.isArray(prods) ? prods : []);
-      setCategories(Array.isArray(cats) ? cats : []);
-      setAuthors(Array.isArray(auts) ? auts : []);
-      setPublishers(Array.isArray(pubs) ? pubs : []);
+      if (Array.isArray(cats)) setCategories(cats);
+      if (Array.isArray(auts)) setAuthors(auts);
+      if (Array.isArray(pubs)) setPublishers(pubs);
+      setLoadError(message('Os filtros e os campos de cadastro estão incompletos.'));
     } catch (err: unknown) {
-      const msg =
-        err && typeof err === 'object' && 'response' in err
-          ? // @ts-expect-error axios response parsing
-            err.response?.data?.message || 'Falha ao carregar catálogo de produtos.'
-          : 'Falha ao carregar catálogo de produtos.';
-      setLoadError(msg);
+      setLoadError(apiErrorMessage(err, 'Falha ao carregar catálogo de produtos.'));
       setProducts([]);
+      setProductsFailed(true);
     } finally {
       setIsLoading(false);
     }
   };
 
+  const stockSeq = useRef(0); // resposta de uma filial que já não é a escolhida não vale
   const loadCatalogStock = useCallback(
     async (preferredCompanyId?: string | null): Promise<Record<string, number>> => {
+      const seq = ++stockSeq.current;
+      let stockMap: Record<string, number> = {};
+      let query: QueryState = 'ok';
+      let error: string | null = null;
       try {
         let companyId = preferredCompanyId || getStoredBranchId();
         if (!companyId) {
-          const companies = await stockApi.listCompanies().catch(() => []);
+          const companies = await stockApi.listCompanies();
           const activeCompany = companies.find((c) => c.active) || companies[0];
           companyId = activeCompany?.id ?? null;
         }
-        if (!companyId) return {};
-        const stockMap = await stockApi.getCompanyAvailableStock(companyId);
-        const normalized = stockMap || {};
-        setCatalogStockMap(normalized);
-        return normalized;
-      } catch {
-        return {};
+        if (companyId) stockMap = (await stockApi.getCompanyAvailableStock(companyId)) || {};
+      } catch (err) {
+        query = 'failed';
+        // 403: a pessoa não tem acesso ao estoque; os saldos ficam sem valor, sem aviso de falha
+        if (apiErrorStatus(err) !== 403) {
+          error = 'Não foi possível consultar o estoque. Os saldos aparecem como "não consultado".';
+        }
       }
+      if (seq === stockSeq.current) {
+        setCatalogStockMap(stockMap);
+        setStockQuery(query);
+        setStockError(error);
+      }
+      return stockMap;
     },
     []
   );
@@ -719,6 +734,13 @@ export default function CatalogPage() {
       };
     }
 
+    if (stockQuery !== 'ok') {
+      return {
+        available: null as number | null,
+        subtitle: 'Não foi possível consultar o estoque dos componentes',
+      };
+    }
+
     let minAvailable = Infinity;
     let bottleneckCode = '';
     let bottleneckStock = 0;
@@ -739,7 +761,7 @@ export default function CatalogPage() {
         ? `Gargalo: ${bottleneckCode} (${bottleneckStock} un em estoque)`
         : 'Calculado pelo estoque mínimo dos componentes',
     };
-  }, [kitForm.items, kitStockMap, isLoadingKitStock]);
+  }, [kitForm.items, kitStockMap, isLoadingKitStock, stockQuery]);
 
   const handleOpenKitBuilder = async () => {
     setEditingKitProduct(null);
@@ -1397,6 +1419,8 @@ export default function CatalogPage() {
         </div>
       )}
 
+      <LoadError message={stockError} onRetry={() => loadCatalogStock(activeBranchId)} />
+
       {/* Filter Bar */}
       <Card>
         <CardContent className="p-4 flex flex-col sm:flex-row gap-3">
@@ -1471,7 +1495,9 @@ export default function CatalogPage() {
                 ) : filteredProducts.length === 0 ? (
                   <tr>
                     <td colSpan={5} className="px-6 py-12 text-center text-muted-foreground">
-                      Nenhum livro encontrado para os filtros selecionados.
+                      {productsFailed
+                        ? 'A lista de livros não foi carregada.'
+                        : 'Nenhum livro encontrado para os filtros selecionados.'}
                     </td>
                   </tr>
                 ) : (
@@ -1592,7 +1618,7 @@ export default function CatalogPage() {
                                             : undefined
                                         }
                                       >
-                                        Estoque: <strong>{stockQty}</strong>
+                                        Estoque: <strong>{stockQuery === 'ok' ? stockQty : stockQtyLabel(stockQuery, stockQty)}</strong>
                                       </span>
                                     )}
                                     {!isKitProduct(prod) && (
@@ -1875,7 +1901,10 @@ export default function CatalogPage() {
                               </span>
                             ) : (
                               <span className="text-muted-foreground">
-                                Qtd: {resolveSkuAvailableStock(sku as Sku, catalogStockMap, products)}
+                                Qtd:{' '}
+                                {stockQuery === 'ok'
+                                  ? resolveSkuAvailableStock(sku as Sku, catalogStockMap, products)
+                                  : stockQtyLabel(stockQuery, undefined)}
                               </span>
                             )}
                           </div>

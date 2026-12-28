@@ -27,6 +27,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { BookDetailSkeleton } from '@/components/ui/skeleton';
+import { isNotFound } from '@/lib/utils/apiError';
 import {
   ArrowLeft,
   BookOpen,
@@ -82,6 +83,8 @@ export default function ProductDetailPage() {
   const [previewQuotes, setPreviewQuotes] = useState<ShippingQuote[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
 
@@ -95,6 +98,7 @@ export default function ProductDetailPage() {
     const loadProduct = async () => {
       setIsLoading(true);
       setErrorMsg(null);
+      setLoadFailed(false);
       try {
         const data = await ecommerceApi.getStoreProductBySlug(slug);
         if (!active) return;
@@ -103,9 +107,14 @@ export default function ProductDetailPage() {
         const firstSku = data.skus.find((s) => s.id === wanted) ?? defaultSku(data) ?? null;
         setSelectedSku(firstSku);
         setSelectedImageUrl(data.coverUrl || firstSku?.coverUrl || null);
-      } catch {
+      } catch (err) {
         if (!active) return;
-        setErrorMsg('Livro não encontrado ou indisponível no catálogo.');
+        setLoadFailed(!isNotFound(err));
+        setErrorMsg(
+          isNotFound(err)
+            ? 'Livro não encontrado ou indisponível no catálogo.'
+            : 'Não foi possível carregar este livro agora.'
+        );
       } finally {
         if (active) setIsLoading(false);
       }
@@ -114,7 +123,7 @@ export default function ProductDetailPage() {
     return () => {
       active = false;
     };
-  }, [slug]);
+  }, [slug, loadAttempt]);
 
   useEffect(() => {
     if (!product) {
@@ -299,6 +308,11 @@ export default function ProductDetailPage() {
       <div className="py-16 text-center space-y-4">
         <AlertCircle className="w-10 h-10 text-destructive mx-auto" />
         <p className="text-sm text-foreground font-medium">{errorMsg || 'Livro não encontrado.'}</p>
+        {loadFailed && (
+          <Button size="sm" className="mr-2" onClick={() => setLoadAttempt((n) => n + 1)}>
+            Tentar novamente
+          </Button>
+        )}
         <Link href="/store">
           <Button variant="outline" size="sm">
             <ArrowLeft className="w-4 h-4 mr-1.5" />

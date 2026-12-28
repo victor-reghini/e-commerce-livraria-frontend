@@ -38,6 +38,7 @@ interface PdvTerminalTabProps {
   isEventLocation: boolean;
   catalogItems: LocalCatalogItem[];
   isLoadingCatalog?: boolean;
+  catalogFailed?: boolean;
   currentShift: CashShift | null;
   onSaleCompleted: () => void;
   onError: (msg: string) => void;
@@ -74,6 +75,7 @@ export function PdvTerminalTab({
   isEventLocation,
   catalogItems,
   isLoadingCatalog = false,
+  catalogFailed = false,
   currentShift,
   onSaleCompleted,
   onError,
@@ -476,7 +478,11 @@ export function PdvTerminalTab({
             <PdvProductGridSkeleton count={6} />
           ) : filteredCatalog.length === 0 ? (
             <div className="sm:col-span-2 p-8 text-center rounded-2xl bg-white dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 text-xs">
-              {query.trim() ? 'Nenhum produto encontrado para esta busca.' : 'Nenhum produto com saldo nesta unidade.'}
+              {catalogFailed && catalogItems.length === 0
+                ? 'Os produtos desta unidade não foram carregados.'
+                : query.trim()
+                  ? 'Nenhum produto encontrado para esta busca.'
+                  : 'Nenhum produto com saldo nesta unidade.'}
             </div>
           ) : (
             paginatedCatalog.map((item) => {

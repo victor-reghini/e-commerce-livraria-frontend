@@ -29,7 +29,9 @@ import { CurrencyInput } from '@/components/ui/currency-input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
+import { LoadError } from '@/components/ui/load-error';
 import { TableRowsSkeleton } from '@/components/ui/skeleton';
+import { stockQtyLabel, stockQueryBlock, trackLoadFailures, type QueryState } from '@/lib/utils/loadFailures';
 import {
   CalendarCheck,
   Plus,
@@ -145,6 +147,7 @@ export default function EventsAdminPage() {
   const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>('products');
 
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
+  const [eventsFailed, setEventsFailed] = useState(false);
   const [successBanner, setSuccessBanner] = useState<string | null>(null);
 
   // Editable Event Info Form (inside workspace)
@@ -182,6 +185,8 @@ export default function EventsAdminPage() {
   const [createSkuQty, setCreateSkuQty] = useState(1);
   const [createSkuPrice, setCreateSkuPrice] = useState(0);
   const [originStockMap, setOriginStockMap] = useState<Record<string, number>>({});
+  const [originStockQuery, setOriginStockQuery] = useState<QueryState>('loading');
+  const [originStockAttempt, setOriginStockAttempt] = useState(0);
   const [createQtyError, setCreateQtyError] = useState<string | null>(null);
   const [createItemErrors, setCreateItemErrors] = useState<Record<string, string>>({});
   const [createModalError, setCreateModalError] = useState<string | null>(null);
@@ -210,12 +215,15 @@ export default function EventsAdminPage() {
 
   const loadBaseData = useCallback(async () => {
     setIsLoadingBase(true);
+    const { orElse, message } = trackLoadFailures();
     try {
       const [eventList, rawCompanies, rawProducts] = await Promise.all([
         fairEventsApi.listEvents(),
         stockApi.listCompanies(),
-        catalogApi.listAllProducts().catch(() => [] as Product[]),
+        orElse('produtos', catalogApi.listAllProducts(), null),
       ]);
+      const productsError = message('Sem eles não é possível incluir livros no evento. Atualize a página.');
+      if (productsError) setErrorBanner(productsError);
       const companyList = Array.isArray(rawCompanies)
         ? rawCompanies
         : (rawCompanies as unknown as { content?: Company[] })?.content ?? [];
@@ -225,8 +233,10 @@ export default function EventsAdminPage() {
 
       setEvents(eventList);
       setCompanies(companyList);
-      setProducts(productList);
+      if (rawProducts) setProducts(productList);
+      setEventsFailed(false);
     } catch (err) {
+      setEventsFailed(true);
       setErrorBanner(extractErrorMessage(err, 'Falha ao carregar lista de eventos.'));
     } finally {
       setIsLoadingBase(false);
@@ -305,18 +315,24 @@ export default function EventsAdminPage() {
       return;
     }
     let active = true;
+    setOriginStockQuery('loading');
     stockApi
       .getCompanyAvailableStock(createForm.originCompanyId)
       .then((map) => {
-        if (active) setOriginStockMap(enrichStockMapWithBundles(map, products));
+        if (!active) return;
+        setOriginStockMap(enrichStockMapWithBundles(map, products));
+        setOriginStockQuery('ok');
+        setCreateQtyError(null);
       })
       .catch(() => {
-        if (active) setOriginStockMap({});
+        if (!active) return;
+        setOriginStockMap({});
+        setOriginStockQuery('failed');
       });
     return () => {
       active = false;
     };
-  }, [isCreateOpen, createForm.originCompanyId, products]);
+  }, [isCreateOpen, createForm.originCompanyId, products, originStockAttempt]);
 
   const handleOpenCreateModal = () => {
     setErrorBanner(null);
@@ -346,6 +362,11 @@ export default function EventsAdminPage() {
     if (!createSkuId || createSkuQty < 1) return;
     const sku = skuCatalog.find((s) => s.id === createSkuId);
     if (!sku) return;
+    const blocked = stockQueryBlock(originStockQuery);
+    if (blocked) {
+      setCreateQtyError(blocked);
+      return;
+    }
     const avail = originStockMap[sku.id] ?? 0;
     const already = createForm.items.find((i) => i.skuId === sku.id)?.quantity ?? 0;
     if (avail <= 0) {
@@ -409,11 +430,15 @@ export default function EventsAdminPage() {
         const fresh = await stockApi
           .getCompanyAvailableStock(createForm.originCompanyId)
           .then((map) => enrichStockMapWithBundles(map, products))
-          .catch(() => originStockMap);
-        setOriginStockMap(fresh);
+          .catch(() => null);
+        if (fresh) {
+          setOriginStockMap(fresh);
+          setOriginStockQuery('ok');
+        }
         const errs: Record<string, string> = {};
-        for (const item of createForm.items) {
-          const av = fresh[item.skuId] ?? 0;
+        // Sem o saldo, quem valida é a API ao criar o evento
+        for (const item of fresh ? createForm.items : []) {
+          const av = fresh?.[item.skuId] ?? 0;
           if (item.quantity > av) {
             errs[item.skuId] =
               av <= 0
@@ -584,7 +609,7 @@ export default function EventsAdminPage() {
                     : 'bg-card text-muted-foreground border-border hover:text-foreground'
                 }`}
               >
-                {label} ({stageCounts[key]})
+                {eventsFailed ? label : `${label} (${stageCounts[key]})`}
               </button>
             );
           })}
@@ -613,7 +638,9 @@ export default function EventsAdminPage() {
                   ) : filteredEvents.length === 0 ? (
                     <tr>
                       <td colSpan={9} className="p-10 text-center text-muted-foreground">
-                        Nenhum evento encontrado nesta categoria.
+                        {eventsFailed
+                          ? 'A lista de eventos não foi carregada. Atualize a página para tentar de novo.'
+                          : 'Nenhum evento encontrado nesta categoria.'}
                       </td>
                     </tr>
                   ) : (
@@ -820,6 +847,13 @@ export default function EventsAdminPage() {
                     </select>
                   </div>
 
+                  {originStockQuery === 'failed' && createForm.originCompanyId && (
+                    <LoadError
+                      message="Não foi possível consultar o estoque da origem."
+                      onRetry={() => setOriginStockAttempt((n) => n + 1)}
+                    />
+                  )}
+
                   <div className="space-y-2 min-w-0">
                     <div className="space-y-1">
                       <Label className="text-xs">Livro / SKU</Label>
@@ -838,7 +872,7 @@ export default function EventsAdminPage() {
                         <option value="">Selecione um livro/SKU...</option>
                         {skuCatalog.map((s) => (
                           <option key={s.id} value={s.id}>
-                            {s.skuCode} — {truncateText(s.title, 44)} ({formatCurrencyBRL(s.price)} • Disp: {originStockMap[s.id] ?? 0} un)
+                            {s.skuCode} — {truncateText(s.title, 44)} ({formatCurrencyBRL(s.price)} • Disp: {stockQtyLabel(originStockQuery, originStockMap[s.id])})
                           </option>
                         ))}
                       </select>
@@ -873,6 +907,7 @@ export default function EventsAdminPage() {
                               type="number"
                               min={maxAdd > 0 ? 1 : 0}
                               max={Math.max(1, maxAdd)}
+                              disabled={originStockQuery !== 'ok'}
                               value={createSkuQty}
                               onFocus={(e) => e.currentTarget.select()}
                               onChange={(e) => {
@@ -894,10 +929,14 @@ export default function EventsAdminPage() {
                             {createSkuId && (
                               <p
                                 className={`text-[10px] ${
-                                  avail === 0 ? 'text-destructive font-medium' : 'text-muted-foreground'
+                                  originStockQuery === 'ok' && avail === 0
+                                    ? 'text-destructive font-medium'
+                                    : 'text-muted-foreground'
                                 }`}
                               >
-                                {avail === 0 ? 'Sem estoque disponível' : `Disponível: ${maxAdd} un`}
+                                {originStockQuery === 'ok' && avail === 0
+                                  ? 'Sem estoque disponível'
+                                  : `Disponível: ${stockQtyLabel(originStockQuery, maxAdd)}`}
                               </p>
                             )}
                             {createQtyError && (
@@ -967,6 +1006,7 @@ export default function EventsAdminPage() {
                                     type="number"
                                     min={1}
                                     max={Math.max(1, av)}
+                                    disabled={originStockQuery !== 'ok'}
                                     value={item.quantity}
                                     onFocus={(e) => e.currentTarget.select()}
                                     onChange={(e) => {
@@ -1004,7 +1044,7 @@ export default function EventsAdminPage() {
                                       err ? 'border-destructive' : ''
                                     }`}
                                   />
-                                  <div className="text-[10px] text-muted-foreground">Disp: {av} un</div>
+                                  <div className="text-[10px] text-muted-foreground">Disp: {stockQtyLabel(originStockQuery, av)}</div>
                                   {err && <div className="text-[10px] text-destructive">{err}</div>}
                                 </td>
                                 <td className="p-2 text-right">
