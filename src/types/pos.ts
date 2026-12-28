@@ -139,7 +139,7 @@ export interface OfflineBatchSyncResult {
 export interface ThermalReceipt {
   saleNumber: string;
   companyName: string;
-  companyCnpj: string;
+  companyCnpj?: string;
   address: string;
   emissionDate: string;
   items: Array<{

@@ -186,8 +186,6 @@ export interface FiscalDecomposition {
 export interface ImportErrorDetail {
   rowNumber: number;
   skuOrTitle: string;
-  field: string;
-  invalidData: string;
   reason: string;
 }
 

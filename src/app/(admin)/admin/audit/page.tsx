@@ -16,6 +16,7 @@ import type {
 } from '@/types/fiscal';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
+import { apiErrorMessage } from '@/lib/utils/apiError';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -99,6 +100,8 @@ export default function AuditAdminPage() {
     setAvailableResources(Array.isArray(resources) ? resources : []);
   }, []);
 
+  const [logsError, setLogsError] = useState<string | null>(null);
+
   const loadLogs = useCallback(
     async (targetPage: number) => {
       setLoadingLogs(true);
@@ -114,9 +117,11 @@ export default function AuditAdminPage() {
         setLogs(Array.isArray(res?.logs) ? res.logs : []);
         setTotalElements(res?.totalElements ?? 0);
         setPage(res?.page ?? targetPage);
-      } catch {
+        setLogsError(null);
+      } catch (err: unknown) {
         setLogs([]);
         setTotalElements(0);
+        setLogsError(apiErrorMessage(err, 'Não foi possível carregar a trilha de auditoria.'));
       } finally {
         setLoadingLogs(false);
       }
@@ -169,10 +174,11 @@ export default function AuditAdminPage() {
   }, [logs, quickSearch]);
 
   const totalPages = Math.max(1, Math.ceil(totalElements / pageSize));
-  const conversionRate =
-    summary && summary.orders_created > 0
-      ? ((summary.orders_paid / summary.orders_created) * 100).toFixed(1)
-      : '0.0';
+  const conversionRate = !summary
+    ? '-'
+    : summary.orders_created > 0
+      ? `${((summary.orders_paid / summary.orders_created) * 100).toFixed(1)}%`
+      : '0.0%';
   const heapUsedMb = promSnapshot ? Math.round(promSnapshot.jvmHeapUsedBytes / (1024 * 1024)) : 0;
   const heapMaxMb = promSnapshot ? Math.round(promSnapshot.jvmHeapMaxBytes / (1024 * 1024)) : 0;
   const heapPct = heapMaxMb > 0 ? Math.min(100, Math.round((heapUsedMb / heapMaxMb) * 100)) : 0;
@@ -345,6 +351,10 @@ export default function AuditAdminPage() {
             <CardContent className="p-0 overflow-x-auto">
               {loadingLogs ? (
                 <TableCardSkeleton rows={8} columns={6} />
+              ) : logsError ? (
+                <p role="alert" className="p-10 text-center text-xs text-destructive">
+                  {logsError}
+                </p>
               ) : visibleLogs.length === 0 ? (
                 <div className="p-10 text-center text-xs text-muted-foreground">
                   Nenhum evento de auditoria encontrado para os filtros selecionados.
@@ -457,7 +467,7 @@ export default function AuditAdminPage() {
                   {apiHealth?.status || actuatorHealth?.status || 'INDISPONÍVEL'}
                 </div>
                 <span className="text-[11px] text-muted-foreground">
-                  {apiHealth?.application || 'ecommerce-backend'} ({apiHealth?.environment || '-'})
+                  {apiHealth?.application || '-'} ({apiHealth?.environment || '-'})
                 </span>
               </CardContent>
             </Card>
@@ -483,9 +493,9 @@ export default function AuditAdminPage() {
                   <span className="text-xs text-muted-foreground">Taxa de Conversão</span>
                   <Activity className="w-4 h-4 text-blue-500" />
                 </div>
-                <div className="text-xl font-extrabold text-foreground">{conversionRate}%</div>
+                <div className="text-xl font-extrabold text-foreground">{conversionRate}</div>
                 <span className="text-[11px] text-muted-foreground">
-                  {summary?.orders_paid ?? 0} pagos / {summary?.orders_created ?? 0} pedidos
+                  {summary?.orders_paid ?? '-'} pagos / {summary?.orders_created ?? '-'} pedidos
                 </span>
               </CardContent>
             </Card>
@@ -497,10 +507,10 @@ export default function AuditAdminPage() {
                   <Database className="w-4 h-4 text-purple-500" />
                 </div>
                 <div className="text-xl font-extrabold text-foreground">
-                  {summary?.pos_sales_completed ?? 0} PDV
+                  {summary?.pos_sales_completed ?? '-'} PDV
                 </div>
                 <span className="text-[11px] text-muted-foreground">
-                  {summary?.fiscal_invoices_canceled ?? 0} nota(s) cancelada(s)
+                  {summary?.fiscal_invoices_canceled ?? '-'} nota(s) cancelada(s)
                 </span>
               </CardContent>
             </Card>
@@ -520,7 +530,7 @@ export default function AuditAdminPage() {
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">Memória Heap JVM</span>
                     <span className="font-mono font-semibold text-foreground">
-                      {heapUsedMb} MB / {heapMaxMb || '-'} MB ({heapPct}%)
+                      {promSnapshot ? `${heapUsedMb} MB / ${heapMaxMb || '-'} MB (${heapPct}%)` : '-'}
                     </span>
                   </div>
                   <div className="w-full h-2.5 rounded-full bg-muted overflow-hidden">
@@ -534,15 +544,15 @@ export default function AuditAdminPage() {
                 <div className="grid grid-cols-3 gap-3 pt-2 border-t border-border">
                   <div>
                     <span className="text-muted-foreground block">Threads Ativas</span>
-                    <span className="text-base font-bold">{promSnapshot?.jvmThreadsLive ?? 0}</span>
+                    <span className="text-base font-bold">{promSnapshot?.jvmThreadsLive ?? '-'}</span>
                   </div>
                   <div>
                     <span className="text-muted-foreground block">Pico de Threads</span>
-                    <span className="text-base font-bold">{promSnapshot?.jvmThreadsPeak ?? 0}</span>
+                    <span className="text-base font-bold">{promSnapshot?.jvmThreadsPeak ?? '-'}</span>
                   </div>
                   <div>
                     <span className="text-muted-foreground block">Threads Daemon</span>
-                    <span className="text-base font-bold">{promSnapshot?.jvmThreadsDaemon ?? 0}</span>
+                    <span className="text-base font-bold">{promSnapshot?.jvmThreadsDaemon ?? '-'}</span>
                   </div>
                 </div>
 
@@ -550,13 +560,13 @@ export default function AuditAdminPage() {
                   <div>
                     <span className="text-muted-foreground block">CPU do Processo JVM</span>
                     <span className="font-mono font-semibold">
-                      {((promSnapshot?.processCpuUsage ?? 0) * 100).toFixed(1)}%
+                      {promSnapshot ? `${(promSnapshot.processCpuUsage * 100).toFixed(1)}%` : '-'}
                     </span>
                   </div>
                   <div>
                     <span className="text-muted-foreground block">CPU Total do Sistema</span>
                     <span className="font-mono font-semibold">
-                      {((promSnapshot?.systemCpuUsage ?? 0) * 100).toFixed(1)}%
+                      {promSnapshot ? `${(promSnapshot.systemCpuUsage * 100).toFixed(1)}%` : '-'}
                     </span>
                   </div>
                 </div>
@@ -575,19 +585,19 @@ export default function AuditAdminPage() {
                   <div className="p-3 rounded-lg bg-muted/40 border border-border">
                     <span className="text-muted-foreground block">Ativas</span>
                     <span className="text-lg font-extrabold text-emerald-600 dark:text-emerald-400">
-                      {promSnapshot?.hikariActive ?? 0}
+                      {promSnapshot?.hikariActive ?? '-'}
                     </span>
                   </div>
                   <div className="p-3 rounded-lg bg-muted/40 border border-border">
                     <span className="text-muted-foreground block">Ociosas</span>
                     <span className="text-lg font-extrabold text-foreground">
-                      {promSnapshot?.hikariIdle ?? 0}
+                      {promSnapshot?.hikariIdle ?? '-'}
                     </span>
                   </div>
                   <div className="p-3 rounded-lg bg-muted/40 border border-border">
                     <span className="text-muted-foreground block">Aguardando</span>
                     <span className="text-lg font-extrabold text-amber-600 dark:text-amber-400">
-                      {promSnapshot?.hikariPending ?? 0}
+                      {promSnapshot?.hikariPending ?? '-'}
                     </span>
                   </div>
                 </div>
@@ -596,13 +606,13 @@ export default function AuditAdminPage() {
                   <div>
                     <span className="text-muted-foreground block">Requisições HTTP Acumuladas</span>
                     <span className="text-base font-bold">
-                      {Math.round(promSnapshot?.httpRequestsCount ?? 0)}
+                      {promSnapshot ? Math.round(promSnapshot.httpRequestsCount) : '-'}
                     </span>
                   </div>
                   <div>
                     <span className="text-muted-foreground block">Latência Média HTTP</span>
                     <span className="text-base font-bold font-mono">
-                      {(promSnapshot?.httpAvgLatencyMs ?? 0).toFixed(2)} ms
+                      {promSnapshot ? `${promSnapshot.httpAvgLatencyMs.toFixed(2)} ms` : '-'}
                     </span>
                   </div>
                 </div>

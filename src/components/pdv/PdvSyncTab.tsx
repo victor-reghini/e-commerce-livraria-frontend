@@ -10,6 +10,7 @@ import { RefreshCw, CloudUpload, Database, Printer, CheckCircle2, Clock } from '
 
 interface PdvSyncTabProps {
   companyName: string;
+  companyCnpj?: string;
   isOnline: boolean;
   cachedCount: number;
   lastSyncAt: string | null;
@@ -22,6 +23,7 @@ interface PdvSyncTabProps {
 
 export function PdvSyncTab({
   companyName,
+  companyCnpj,
   isOnline,
   cachedCount,
   lastSyncAt,
@@ -37,7 +39,7 @@ export function PdvSyncTab({
     openPrintableThermalReceipt({
       saleNumber: sale.saleNumber || `OFF-${sale.clientUuid.slice(0, 6).toUpperCase()}`,
       companyName,
-      companyCnpj: '00.000.000/0001-00',
+      companyCnpj,
       address: 'Operação Offline PDV',
       emissionDate: sale.createdAt,
       items: sale.items.map((i) => ({

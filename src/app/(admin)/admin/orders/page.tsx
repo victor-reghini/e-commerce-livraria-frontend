@@ -17,6 +17,7 @@ import type { PosSale } from '@/types/pos';
 import type { FiscalInvoice } from '@/types/fiscal';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
+import { apiErrorStatus } from '@/lib/utils/apiError';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -335,15 +336,24 @@ export default function UnifiedOrdersAdminPage() {
   const [busyUid, setBusyUid] = useState<string | null>(null);
   const [emittingNfeOrderId, setEmittingNfeOrderId] = useState<string | null>(null);
 
+  const [loadError, setLoadError] = useState<string | null>(null);
+
   const loadAll = useCallback(async () => {
     setIsLoading(true);
+    const failed = new Set<string>();
+    const orElse = <T, F>(label: string, request: Promise<T>, empty: F): Promise<T | F> =>
+      request.catch((err: unknown) => {
+        // 403: a pessoa não tem acesso a essa parte; não é falha
+        if (apiErrorStatus(err) !== 403) failed.add(label);
+        return empty;
+      });
     try {
       const [orderList, budgetList, eventSummaries, companyList, invoiceList] = await Promise.all([
-        ecommerceApi.listOrders(0, 200).catch(() => [] as Order[]),
-        budgetsApi.listBudgets(0, 100).catch(() => [] as CorporateBudget[]),
-        fairEventsApi.listEvents().catch(() => []),
-        authApi.getCompanies().catch(() => []),
-        fiscalApi.listInvoices(0, 100).catch(() => [] as FiscalInvoice[]),
+        orElse('pedidos da loja', ecommerceApi.listOrders(0, 200), [] as Order[]),
+        orElse('orçamentos', budgetsApi.listBudgets(0, 100), [] as CorporateBudget[]),
+        orElse('vendas dos eventos', fairEventsApi.listEvents(), []),
+        orElse('vendas do balcão', authApi.getCompanies(), []),
+        orElse('notas fiscais', fiscalApi.listInvoices(0, 100), [] as FiscalInvoice[]),
       ]);
 
       const safeOrders = Array.isArray(orderList) ? orderList : [];
@@ -354,7 +364,7 @@ export default function UnifiedOrdersAdminPage() {
 
       // Load event details in parallel to collect all fair event sales
       const eventDetails = await Promise.all(
-        safeEvents.map((ev) => fairEventsApi.getEventDetail(ev.id).catch(() => null))
+        safeEvents.map((ev) => orElse('vendas dos eventos', fairEventsApi.getEventDetail(ev.id), null))
       );
 
       const eventCompanyIds = new Set<string>(safeEvents.map((e) => e.companyId));
@@ -489,7 +499,11 @@ export default function UnifiedOrdersAdminPage() {
       );
       const posLists = await Promise.all(
         storeCompanies.map((comp) =>
-          posApi.listSales({ companyId: comp.id, page: 0, size: 100 }).catch(() => [] as PosSale[])
+          orElse(
+            'vendas do balcão',
+            posApi.listSales({ companyId: comp.id, page: 0, size: 100 }),
+            [] as PosSale[]
+          )
         )
       );
       for (let i = 0; i < storeCompanies.length; i += 1) {
@@ -528,6 +542,11 @@ export default function UnifiedOrdersAdminPage() {
       );
       setRecords(unified);
     } finally {
+      setLoadError(
+        failed.size > 0
+          ? `Não foi possível carregar: ${[...failed].join(', ')}. A lista e os totais abaixo estão incompletos.`
+          : null
+      );
       setIsLoading(false);
     }
   }, []);
@@ -859,6 +878,12 @@ export default function UnifiedOrdersAdminPage() {
           </Button>
         </div>
       </div>
+
+      {loadError && (
+        <p role="alert" className="p-3 rounded-lg border border-destructive/30 bg-destructive/10 text-xs text-destructive">
+          {loadError}
+        </p>
+      )}
 
       {feedback && (
         <div

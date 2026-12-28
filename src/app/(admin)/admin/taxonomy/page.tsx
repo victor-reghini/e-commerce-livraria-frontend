@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { taxonomyApi } from '@/lib/api/taxonomy';
 import type { Category, Author, Publisher } from '@/types/catalog';
+import { apiErrorMessage } from '@/lib/utils/apiError';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -28,6 +29,7 @@ type TaxonomyTab = 'categories' | 'authors' | 'publishers';
 export default function TaxonomyPage() {
   const [activeTab, setActiveTab] = useState<TaxonomyTab>('categories');
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
 
   // Datasets
@@ -48,33 +50,22 @@ export default function TaxonomyPage() {
 
   const loadData = async () => {
     setIsLoading(true);
-    try {
-      const [cats, auts, pubs] = await Promise.all([
-        taxonomyApi.listCategories().catch(() => [
-          { id: 'cat-1', name: 'Ficção Literária', slug: 'ficcao-literaria', description: 'Romances clássicos e contemporâneos', active: true },
-          { id: 'cat-2', name: 'História & Filosofia', slug: 'historia-filosofia', description: 'Obras de pensamento e ensaios', active: true },
-          { id: 'cat-3', name: 'Tecnologia & Computação', slug: 'tecnologia', description: 'Engenharia de software e programação', active: true },
-        ]),
-        taxonomyApi.listAuthors().catch(() => [
-          { id: 'aut-1', name: 'Machado de Assis', nationality: 'Brasileira', biography: 'Fundador da Academia Brasileira de Letras', active: true },
-          { id: 'aut-2', name: 'Clarice Lispector', nationality: 'Brasileira / Ucraniana', biography: 'Grande romancista do modernismo', active: true },
-          { id: 'aut-3', name: 'George Orwell', nationality: 'Britânica', biography: 'Autor de 1984 e A Revolução dos Bichos', active: true },
-        ]),
-        taxonomyApi.listPublishers().catch(() => [
-          { id: 'pub-1', name: 'Companhia das Letras', cnpj: '55.789.123/0001-44', website: 'https://companhiadasletras.com.br', active: true },
-          { id: 'pub-2', name: 'Editora Record', cnpj: '33.123.456/0001-78', website: 'https://grupoeditorialrecord.com.br', active: true },
-          { id: 'pub-3', name: 'Novatec Editora', cnpj: '61.987.654/0001-12', website: 'https://novatec.com.br', active: true },
-        ]),
-      ]);
+    const [cats, auts, pubs] = await Promise.allSettled([
+      taxonomyApi.listCategories(),
+      taxonomyApi.listAuthors(),
+      taxonomyApi.listPublishers(),
+    ]);
+    setCategories(cats.status === 'fulfilled' ? cats.value : []);
+    setAuthors(auts.status === 'fulfilled' ? auts.value : []);
+    setPublishers(pubs.status === 'fulfilled' ? pubs.value : []);
 
-      setCategories(cats);
-      setAuthors(auts);
-      setPublishers(pubs);
-    } catch {
-      // Ignora erro geral de carregamento
-    } finally {
-      setIsLoading(false);
-    }
+    const errors = [
+      cats.status === 'rejected' && apiErrorMessage(cats.reason, 'Não foi possível carregar as categorias.'),
+      auts.status === 'rejected' && apiErrorMessage(auts.reason, 'Não foi possível carregar os autores.'),
+      pubs.status === 'rejected' && apiErrorMessage(pubs.reason, 'Não foi possível carregar as editoras.'),
+    ].filter(Boolean);
+    setLoadError(errors.length > 0 ? [...new Set(errors)].join(' ') : null);
+    setIsLoading(false);
   };
 
   useEffect(() => {
@@ -217,6 +208,12 @@ export default function TaxonomyPage() {
           </Button>
         </div>
       </div>
+
+      {loadError && (
+        <p role="alert" className="p-3 rounded-lg border border-destructive/30 bg-destructive/10 text-xs text-destructive">
+          {loadError}
+        </p>
+      )}
 
       {/* Tabs Selector */}
       <div className="flex items-center gap-2 border-b border-border pb-2">

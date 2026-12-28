@@ -32,6 +32,7 @@ import {
 interface PdvTerminalTabProps {
   companyId: string;
   companyName: string;
+  companyCnpj?: string;
   operatorId: string;
   isOnline: boolean;
   isEventLocation: boolean;
@@ -67,6 +68,7 @@ const PAYMENT_OPTIONS: Array<{ value: PaymentMethod; label: string }> = [
 export function PdvTerminalTab({
   companyId,
   companyName,
+  companyCnpj,
   operatorId,
   isOnline,
   isEventLocation,
@@ -295,7 +297,7 @@ export function PdvTerminalTab({
           receipt = {
             saleNumber: sale.saleNumber,
             companyName,
-            companyCnpj: '00.000.000/0001-00',
+            companyCnpj,
             address: companyName,
             emissionDate: sale.createdAt,
             items: sale.items.map((i) => ({
@@ -372,7 +374,7 @@ export function PdvTerminalTab({
         receipt: {
           saleNumber: offlineNumber,
           companyName,
-          companyCnpj: '00.000.000/0001-00',
+          companyCnpj,
           address: 'Venda Registrada Offline',
           emissionDate: localSale.createdAt,
           items: localSale.items.map((i) => ({

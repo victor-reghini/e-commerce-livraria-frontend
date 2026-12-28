@@ -583,10 +583,17 @@ export const catalogApi = {
     const formData = new FormData();
     formData.append('file', file);
 
-    const response = await apiClient.post<ImportSpreadsheetResult>(
+    const { data } = await apiClient.post<{
+      totalProcessed: number;
+      successCount: number;
+      failureCount: number;
+      errors: Array<{ rowNumber: number; skuCode: string; title: string; errorMessage: string }>;
+    }>(
       '/api/v1/products/import',
       formData,
       {
+        // Planilha grande leva mais que os 30 s padrão
+        timeout: 5 * 60 * 1000,
         headers: {
           'Content-Type': 'multipart/form-data',
         },
@@ -598,6 +605,15 @@ export const catalogApi = {
         },
       }
     );
-    return response.data;
+    return {
+      totalRows: data.totalProcessed,
+      successCount: data.successCount,
+      failureCount: data.failureCount,
+      errors: data.errors.map((e) => ({
+        rowNumber: e.rowNumber,
+        skuOrTitle: e.skuCode && e.skuCode !== 'N/A' ? e.skuCode : e.title,
+        reason: e.errorMessage,
+      })),
+    };
   },
 };

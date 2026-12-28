@@ -5,6 +5,7 @@ import { usersApi } from '@/lib/api/users';
 import { authApi } from '@/lib/api/auth';
 import { useAuthStore } from '@/lib/stores/authStore';
 import type { User, UserRole, Branch } from '@/types/auth';
+import { apiErrorMessage } from '@/lib/utils/apiError';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -60,6 +61,9 @@ export default function UsersManagementPage() {
   const [users, setUsers] = useState<User[]>([]);
   const [branches, setBranches] = useState<Branch[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [usersFailed, setUsersFailed] = useState(false);
+  const [branchesFailed, setBranchesFailed] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<User | null>(null);
@@ -78,59 +82,31 @@ export default function UsersManagementPage() {
 
   const loadData = async () => {
     setIsLoading(true);
-    try {
-      const [usersData, rawBranches] = await Promise.all([
-        usersApi.listUsers().catch(() => [
-          // Fallback demo data se endpoint ainda não tiver dados
-          {
-            id: 'usr-01',
-            name: 'Administrador Matriz',
-            email: 'admin@livrariamatriz.com.br',
-            role: 'TENANT_ADMIN' as UserRole,
-            tenantId: '00000000-0000-0000-0000-000000000001',
-            companyIds: ['filial-matriz-01'],
-            active: true,
-          },
-          {
-            id: 'usr-02',
-            name: 'Carlos Oliveira (Operador)',
-            email: 'carlos.pdv@livrariamatriz.com.br',
-            role: 'ATTENDANT' as UserRole,
-            tenantId: '00000000-0000-0000-0000-000000000001',
-            companyIds: ['filial-matriz-01'],
-            active: true,
-          },
-        ]),
-        authApi.getCompanies().catch(() => [
-          {
-            id: 'filial-matriz-01',
-            tenantId: '00000000-0000-0000-0000-000000000001',
-            name: 'Livraria Matriz - Jardins',
-            cnpj: '12.345.678/0001-90',
-            headquarters: true,
-            active: true,
-          },
-          {
-            id: 'filial-stand-bienal',
-            tenantId: '00000000-0000-0000-0000-000000000001',
-            name: 'Stand Bienal do Livro',
-            cnpj: '12.345.678/0002-71',
-            headquarters: false,
-            active: true,
-          },
-        ]),
-      ]);
+    const [usersRes, branchesRes] = await Promise.allSettled([
+      usersApi.listUsers(),
+      authApi.getCompanies(),
+    ]);
+    const errors: string[] = [];
 
-      const branchesData = Array.isArray(rawBranches)
-        ? rawBranches
-        : (rawBranches as unknown as { content?: Branch[] })?.content || [];
-      setUsers(Array.isArray(usersData) ? usersData : []);
-      setBranches(branchesData);
-    } catch {
-      // Ignora erro geral
-    } finally {
-      setIsLoading(false);
+    if (usersRes.status === 'fulfilled') {
+      setUsers(Array.isArray(usersRes.value) ? usersRes.value : []);
+    } else {
+      setUsers([]);
+      errors.push(apiErrorMessage(usersRes.reason, 'Não foi possível carregar os usuários.'));
     }
+
+    if (branchesRes.status === 'fulfilled') {
+      const raw = branchesRes.value;
+      setBranches(Array.isArray(raw) ? raw : (raw as unknown as { content?: Branch[] })?.content || []);
+    } else {
+      setBranches([]);
+      errors.push(apiErrorMessage(branchesRes.reason, 'Não foi possível carregar as filiais.'));
+    }
+
+    setUsersFailed(usersRes.status === 'rejected');
+    setBranchesFailed(branchesRes.status === 'rejected');
+    setLoadError(errors.length > 0 ? [...new Set(errors)].join(' ') : null);
+    setIsLoading(false);
   };
 
   useEffect(() => {
@@ -182,6 +158,11 @@ export default function UsersManagementPage() {
   const handleSubmitForm = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
+    // Usuário sem filial marcada acessa todas: não criar às cegas
+    if (!editingUser && branchesFailed) {
+      setFormError('As filiais não foram carregadas. Feche, clique em Atualizar e tente de novo.');
+      return;
+    }
     setIsSubmitting(true);
 
     try {
@@ -288,6 +269,12 @@ export default function UsersManagementPage() {
         </div>
       </div>
 
+      {loadError && (
+        <p role="alert" className="p-3 rounded-lg border border-destructive/30 bg-destructive/10 text-xs text-destructive">
+          {loadError}
+        </p>
+      )}
+
       {/* Filter Bar */}
       <Card>
         <CardContent className="p-4">
@@ -329,7 +316,9 @@ export default function UsersManagementPage() {
                 ) : filteredUsers.length === 0 ? (
                   <tr>
                     <td colSpan={5} className="px-6 py-12 text-center text-muted-foreground">
-                      Nenhum usuário encontrado com os filtros informados.
+                      {usersFailed
+                        ? 'A lista de usuários não foi carregada.'
+                        : 'Nenhum usuário encontrado com os filtros informados.'}
                     </td>
                   </tr>
                 ) : (

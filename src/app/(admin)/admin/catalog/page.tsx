@@ -20,6 +20,7 @@ import type {
   FiscalDecomposition,
   ImportSpreadsheetResult,
 } from '@/types/catalog';
+import { apiErrorMessage, apiErrorStatus } from '@/lib/utils/apiError';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { CurrencyInput } from '@/components/ui/currency-input';
@@ -215,6 +216,7 @@ export default function CatalogPage() {
   const [importFile, setImportFile] = useState<File | null>(null);
   const [importProgress, setImportProgress] = useState(0);
   const [importResult, setImportResult] = useState<ImportSpreadsheetResult | null>(null);
+  const [importError, setImportError] = useState<string | null>(null);
   const [isImporting, setIsImporting] = useState(false);
 
   const loadData = async () => {
@@ -1198,6 +1200,7 @@ export default function CatalogPage() {
         };
       });
 
+      let savedKit: Product;
       if (editingKitProduct && editingKitSkuId) {
         const kitSku =
           editingKitProduct.skus?.find((s) => s.id === editingKitSkuId) ||
@@ -1221,6 +1224,7 @@ export default function CatalogPage() {
           items: bundlePayload,
           syncImagesIfEmpty: kitInheritedImages,
         });
+        savedKit = updatedKit;
         setProducts((prev) => prev.map((p) => (p.id === editingKitProduct.id ? updatedKit : p)));
       } else {
         const createdKit = await catalogApi.createKit({
@@ -1235,9 +1239,17 @@ export default function CatalogPage() {
           items: bundlePayload,
           images: kitInheritedImages,
         });
+        savedKit = createdKit;
         setProducts((prev) => [createdKit, ...prev]);
       }
       setIsKitModalOpen(false);
+      const expectedImages = new Set(kitInheritedImages.map((img) => img.imageUrl?.trim()).filter(Boolean)).size;
+      const savedImages = savedKit.images?.length ?? 0;
+      if (editingKitProduct ? expectedImages > 0 && savedImages === 0 : savedImages < expectedImages) {
+        setStatusError(
+          `O kit "${savedKit.title}" foi salvo, mas nem todas as imagens dos livros foram ligadas a ele. Confira as imagens do kit.`
+        );
+      }
     } catch (err: unknown) {
       let msg = 'Falha ao salvar o kit virtual no catálogo.';
       if (err && typeof err === 'object' && 'response' in err) {
@@ -1264,42 +1276,21 @@ export default function CatalogPage() {
     }
     setIsImporting(true);
     setImportProgress(10);
+    setImportResult(null);
+    setImportError(null);
     try {
       const res = await catalogApi.importSpreadsheet(importFile, (pct) => {
         setImportProgress(pct);
       });
       setImportResult(res);
       loadData();
-    } catch {
-      // Demo fallback de resultado de importação para homologação
-      setImportResult({
-        totalRows: 150,
-        successCount: 147,
-        failureCount: 3,
-        errors: [
-          {
-            rowNumber: 23,
-            skuOrTitle: 'LIV-TIT-023',
-            field: 'isbn',
-            invalidData: '9788535900000',
-            reason: 'Dígito verificador do ISBN-13 inválido no padrão EAN',
-          },
-          {
-            rowNumber: 68,
-            skuOrTitle: 'LIV-TIT-068',
-            field: 'price',
-            invalidData: '-15.00',
-            reason: 'O Preço de Capa não pode ser negativo',
-          },
-          {
-            rowNumber: 114,
-            skuOrTitle: 'LIV-TIT-114',
-            field: 'bindingType',
-            invalidData: 'FOLHETO',
-            reason: 'Tipo de encadernação não suportado pelo enum do domínio',
-          },
-        ],
-      });
+    } catch (err: unknown) {
+      setImportError(
+        apiErrorStatus(err)
+          ? apiErrorMessage(err, 'O servidor não conseguiu importar a planilha. Tente novamente.')
+          : 'Sem resposta do servidor. Parte da planilha pode ter sido importada: confira o catálogo antes de enviar de novo.'
+      );
+      loadData();
     } finally {
       setIsImporting(false);
       setImportProgress(100);
@@ -3133,6 +3124,7 @@ export default function CatalogPage() {
                     if (e.target.files?.[0]) {
                       setImportFile(e.target.files[0]);
                       setImportResult(null);
+                      setImportError(null);
                     }
                   }}
                 />
@@ -3175,6 +3167,15 @@ export default function CatalogPage() {
                 </div>
               )}
 
+              {importError && (
+                <div role="alert" className="p-3 rounded-xl border border-destructive/30 bg-destructive/10 text-xs text-destructive flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <span>
+                    <strong>A importação falhou.</strong> {importError}
+                  </span>
+                </div>
+              )}
+
               {/* Painel de Auditoria e Falhas Linha a Linha */}
               {importResult && (
                 <div className="space-y-4">
@@ -3206,7 +3207,6 @@ export default function CatalogPage() {
                           <tr>
                             <th className="p-2.5">Linha</th>
                             <th className="p-2.5">Identificador</th>
-                            <th className="p-2.5">Dado Inválido</th>
                             <th className="p-2.5">Motivo da Rejeição</th>
                           </tr>
                         </thead>
@@ -3215,7 +3215,6 @@ export default function CatalogPage() {
                             <tr key={idx} className="hover:bg-muted/40">
                               <td className="p-2.5 font-bold font-mono">Linha {err.rowNumber}</td>
                               <td className="p-2.5 font-mono text-primary">{err.skuOrTitle}</td>
-                              <td className="p-2.5 font-mono text-destructive">{err.invalidData}</td>
                               <td className="p-2.5 text-muted-foreground">{err.reason}</td>
                             </tr>
                           ))}

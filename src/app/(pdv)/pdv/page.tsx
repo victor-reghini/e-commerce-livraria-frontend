@@ -486,6 +486,7 @@ function PdvWorkspaceContent() {
         <PdvTerminalTab
           companyId={selectedCompanyId}
           companyName={companyDisplayName}
+          companyCnpj={selectedCompany?.cnpj}
           operatorId={user?.id || 'OPERATOR'}
           isOnline={isOnline}
           isEventLocation={Boolean(selectedCompany && !selectedCompany.headquarters)}
@@ -527,6 +528,7 @@ function PdvWorkspaceContent() {
       {activeTab === 'sync' && (
         <PdvSyncTab
           companyName={companyDisplayName}
+          companyCnpj={selectedCompany?.cnpj}
           isOnline={isOnline}
           cachedCount={catalogItems.length}
           lastSyncAt={lastSyncAt}

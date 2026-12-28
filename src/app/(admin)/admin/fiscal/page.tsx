@@ -168,15 +168,27 @@ export default function FiscalAdminPage() {
     }
   }, []);
 
+  const [loadError, setLoadError] = useState<string | null>(null);
+
   const loadFiscalData = useCallback(async () => {
     setIsLoading(true);
     try {
-      const [invoiceList, orderList] = await Promise.all([
-        fiscalApi.listInvoices(0, 100).catch(() => [] as FiscalInvoice[]),
-        ecommerceApi.listOrders(0, 50).catch(() => [] as Order[]),
+      const [invoicesRes, ordersRes] = await Promise.allSettled([
+        fiscalApi.listInvoices(0, 100),
+        ecommerceApi.listOrders(0, 50),
       ]);
-      setInvoices(Array.isArray(invoiceList) ? invoiceList : []);
-      setOrders(Array.isArray(orderList) ? orderList : []);
+      const invoicesOk = invoicesRes.status === 'fulfilled';
+      const ordersOk = ordersRes.status === 'fulfilled';
+      setInvoices(invoicesOk && Array.isArray(invoicesRes.value) ? invoicesRes.value : []);
+      // Sem as notas, todo pedido pareceria pendente e poderia ser emitido de novo
+      setOrders(invoicesOk && ordersOk && Array.isArray(ordersRes.value) ? ordersRes.value : []);
+      setLoadError(
+        !invoicesOk
+          ? 'Não foi possível carregar as notas fiscais. Os totais não valem, e os pedidos pendentes ficam ocultos para evitar emissão em dobro.'
+          : !ordersOk
+            ? 'Não foi possível carregar os pedidos pendentes de emissão.'
+            : null
+      );
     } finally {
       setIsLoading(false);
     }
@@ -579,6 +591,12 @@ export default function FiscalAdminPage() {
           </div>
         </CardContent>
       </Card>
+
+      {loadError && (
+        <p role="alert" className="p-3 rounded-lg border border-destructive/30 bg-destructive/10 text-xs text-destructive">
+          {loadError}
+        </p>
+      )}
 
       {feedback && (
         <div

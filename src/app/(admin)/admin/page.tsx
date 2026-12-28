@@ -40,6 +40,9 @@ export default function AdminDashboardPage() {
   const [sefazStatus, setSefazStatus] = useState<SefazStatus | null>(null);
   const [summary, setSummary] = useState<ObservabilitySummary | null>(null);
 
+  const [checked, setChecked] = useState(false);
+  const noData = checked ? 'Indisponível' : 'Verificando...';
+
   useEffect(() => {
     let active = true;
     Promise.all([
@@ -51,6 +54,7 @@ export default function AdminDashboardPage() {
       setApiHealth(healthRes);
       setSefazStatus(sefazRes);
       setSummary(sumRes);
+      setChecked(true);
     });
     return () => {
       active = false;
@@ -62,7 +66,7 @@ export default function AdminDashboardPage() {
       title: 'Status do Backend',
       value: apiHealth
         ? `${apiHealth.status}${apiHealth.virtualThreadsActive ? ' — Virtual Threads' : ''}`
-        : 'Online (Spring Boot 3.3.5)',
+        : noData,
       icon: ShieldCheck,
       color: apiHealth?.status === 'UP' ? 'text-emerald-500' : 'text-amber-500',
     },
@@ -70,7 +74,7 @@ export default function AdminDashboardPage() {
       title: 'Telemetria ao Vivo',
       value: summary
         ? `${summary.orders_created} pedidos • ${summary.pos_sales_completed} vendas PDV`
-        : 'Matriz Principal',
+        : noData,
       icon: BookOpen,
       color: 'text-primary',
     },
@@ -86,7 +90,7 @@ export default function AdminDashboardPage() {
         ? `${sefazStatus.operational ? `Operacional (${sefazStatus.statusCode})` : 'Contingência'} • ${
             sefazStatus.environment === 'production' ? 'Produção' : 'Homologação'
           }`
-        : 'Homologação SEFAZ',
+        : noData,
       icon: Receipt,
       color: sefazStatus?.operational === false ? 'text-rose-500' : 'text-amber-500',
     },
