@@ -11,6 +11,11 @@ e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 > Publique **depois** do backend. Guias de uso para a equipe: `deploy/docs/ADMIN.md` §16, no repositório do backend.
 
+### Livro desativado ou sem saldo no PDV
+- **Alterado:** livro desativado aparece na busca do PDV com o aviso "Desativado: só para consulta" e o estoque da filial. Não entra no cupom.
+- **Corrigido:** a busca escondia livros sem saldo. Agora aparecem com "Est: 0".
+- **Alterado:** ao bipar ou teclar Enter, vale o item com saldo, mesmo que exista outro cadastro com o mesmo ISBN. Com mais de um resultado, o PDV pede para escolher na lista.
+
 ### Lista de produtos nas telas da equipe
 - **Corrigido:** Feiras & Stands e Estoque mostravam só os 500 primeiros produtos em ordem alfabética; Catálogo, 700; Orçamentos, 500 ativos. Agora carregam todos.
 

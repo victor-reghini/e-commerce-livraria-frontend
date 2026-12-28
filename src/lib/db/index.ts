@@ -20,7 +20,12 @@ export interface LocalCatalogItem {
   eventPrice?: number;
   isEventPrice?: boolean;
   promoSource?: 'EVENT' | 'SITE';
+  /** Disponível para venda: zero quando o item está desativado. */
   stock: number;
+  /** Desativado no Catálogo: aparece na busca só para consulta. */
+  inactive?: boolean;
+  /** Unidades que o sistema registra na filial, mesmo desativado. */
+  physicalStock?: number;
   coverUrl?: string;
   updatedAt: string;
 }
