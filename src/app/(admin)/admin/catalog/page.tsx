@@ -12,6 +12,7 @@ import { resolveSkuAvailableStock, isDigitalSku } from '@/lib/utils/catalogHelpe
 import type {
   Product,
   Sku,
+  SkuDistribution,
   Category,
   Author,
   Publisher,
@@ -20,6 +21,7 @@ import type {
   FiscalDecomposition,
   ImportSpreadsheetResult,
 } from '@/types/catalog';
+import { apiErrorMessage, apiErrorStatus } from '@/lib/utils/apiError';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { CurrencyInput } from '@/components/ui/currency-input';
@@ -215,6 +217,7 @@ export default function CatalogPage() {
   const [importFile, setImportFile] = useState<File | null>(null);
   const [importProgress, setImportProgress] = useState(0);
   const [importResult, setImportResult] = useState<ImportSpreadsheetResult | null>(null);
+  const [importError, setImportError] = useState<string | null>(null);
   const [isImporting, setIsImporting] = useState(false);
 
   const loadData = async () => {
@@ -506,6 +509,28 @@ export default function CatalogPage() {
       );
     } catch {
       setStatusError(`Não foi possível ${active ? 'reativar' : 'desativar'} "${prod.title}". Tente novamente.`);
+    } finally {
+      setTogglingId(null);
+    }
+  };
+
+  const handleSkuDistribution = async (prod: Product, sku: Sku, distribution: SkuDistribution) => {
+    setTogglingId(sku.id);
+    setStatusError(null);
+    try {
+      await catalogApi.setSkuDistribution(sku.id, distribution);
+      setProducts((prev) =>
+        prev.map((p) =>
+          p.id === prod.id
+            ? { ...p, skus: p.skus.map((s) => (s.id === sku.id ? { ...s, distribution } : s)) }
+            : p
+        )
+      );
+    } catch (err) {
+      setStatusError(
+        (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
+          `Não foi possível mudar a variação ${sku.skuCode}. Tente novamente.`
+      );
     } finally {
       setTogglingId(null);
     }
@@ -1136,7 +1161,7 @@ export default function CatalogPage() {
       return;
     }
     if (kitForm.price <= 0) {
-      setKitError('O preço de venda do kit deve ser maior que zero.');
+      setKitError('O Preço de Capa do kit deve ser maior que zero.');
       return;
     }
     if (kitForm.isbn.trim()) {
@@ -1161,7 +1186,7 @@ export default function CatalogPage() {
         ) / 100;
       if (Math.abs(sumAllocated - kitForm.price) >= 0.005) {
         setKitError(
-          `A soma do rateio fiscal (${formatCurrencyBRL(sumAllocated)}) deve ser igual ao preço de venda do kit (${formatCurrencyBRL(kitForm.price)}).`
+          `A soma do rateio fiscal (${formatCurrencyBRL(sumAllocated)}) deve ser igual ao Preço de Capa do kit (${formatCurrencyBRL(kitForm.price)}).`
         );
         return;
       }
@@ -1198,6 +1223,7 @@ export default function CatalogPage() {
         };
       });
 
+      let savedKit: Product;
       if (editingKitProduct && editingKitSkuId) {
         const kitSku =
           editingKitProduct.skus?.find((s) => s.id === editingKitSkuId) ||
@@ -1221,6 +1247,7 @@ export default function CatalogPage() {
           items: bundlePayload,
           syncImagesIfEmpty: kitInheritedImages,
         });
+        savedKit = updatedKit;
         setProducts((prev) => prev.map((p) => (p.id === editingKitProduct.id ? updatedKit : p)));
       } else {
         const createdKit = await catalogApi.createKit({
@@ -1235,9 +1262,17 @@ export default function CatalogPage() {
           items: bundlePayload,
           images: kitInheritedImages,
         });
+        savedKit = createdKit;
         setProducts((prev) => [createdKit, ...prev]);
       }
       setIsKitModalOpen(false);
+      const expectedImages = new Set(kitInheritedImages.map((img) => img.imageUrl?.trim()).filter(Boolean)).size;
+      const savedImages = savedKit.images?.length ?? 0;
+      if (editingKitProduct ? expectedImages > 0 && savedImages === 0 : savedImages < expectedImages) {
+        setStatusError(
+          `O kit "${savedKit.title}" foi salvo, mas nem todas as imagens dos livros foram ligadas a ele. Confira as imagens do kit.`
+        );
+      }
     } catch (err: unknown) {
       let msg = 'Falha ao salvar o kit virtual no catálogo.';
       if (err && typeof err === 'object' && 'response' in err) {
@@ -1264,42 +1299,21 @@ export default function CatalogPage() {
     }
     setIsImporting(true);
     setImportProgress(10);
+    setImportResult(null);
+    setImportError(null);
     try {
       const res = await catalogApi.importSpreadsheet(importFile, (pct) => {
         setImportProgress(pct);
       });
       setImportResult(res);
       loadData();
-    } catch {
-      // Demo fallback de resultado de importação para homologação
-      setImportResult({
-        totalRows: 150,
-        successCount: 147,
-        failureCount: 3,
-        errors: [
-          {
-            rowNumber: 23,
-            skuOrTitle: 'LIV-TIT-023',
-            field: 'isbn',
-            invalidData: '9788535900000',
-            reason: 'Dígito verificador do ISBN-13 inválido no padrão EAN',
-          },
-          {
-            rowNumber: 68,
-            skuOrTitle: 'LIV-TIT-068',
-            field: 'price',
-            invalidData: '-15.00',
-            reason: 'O preço de venda não pode ser negativo',
-          },
-          {
-            rowNumber: 114,
-            skuOrTitle: 'LIV-TIT-114',
-            field: 'bindingType',
-            invalidData: 'FOLHETO',
-            reason: 'Tipo de encadernação não suportado pelo enum do domínio',
-          },
-        ],
-      });
+    } catch (err: unknown) {
+      setImportError(
+        apiErrorStatus(err)
+          ? apiErrorMessage(err, 'O servidor não conseguiu importar a planilha. Tente novamente.')
+          : 'Sem resposta do servidor. Parte da planilha pode ter sido importada: confira o catálogo antes de enviar de novo.'
+      );
+      loadData();
     } finally {
       setIsImporting(false);
       setImportProgress(100);
@@ -1447,7 +1461,7 @@ export default function CatalogPage() {
                   <th className="px-6 py-3">Produto / Título</th>
                   <th className="px-6 py-3">Categoria & Autores</th>
                   <th className="px-6 py-3">Variações de SKU</th>
-                  <th className="px-6 py-3">Faixa de Preço</th>
+                  <th className="px-6 py-3">Preço de Capa</th>
                   <th className="px-6 py-3 text-right">Ações</th>
                 </tr>
               </thead>
@@ -1580,6 +1594,21 @@ export default function CatalogPage() {
                                       >
                                         Estoque: <strong>{stockQty}</strong>
                                       </span>
+                                    )}
+                                    {!isKitProduct(prod) && (
+                                      <select
+                                        aria-label={`Como oferecer a variação ${sku.skuCode}`}
+                                        disabled={togglingId === sku.id}
+                                        value={sku.distribution || 'VENDA'}
+                                        onChange={(e) =>
+                                          handleSkuDistribution(prod, sku, e.target.value as SkuDistribution)
+                                        }
+                                        className="bg-transparent text-[11px] text-foreground border border-border rounded px-1 py-0.5"
+                                      >
+                                        <option value="VENDA">À venda</option>
+                                        <option value="DOACAO">Para doação</option>
+                                        {isDigital && <option value="DOWNLOAD_GRATUITO">Download gratuito</option>}
+                                      </select>
                                     )}
                                     {!isKitProduct(prod) && (
                                       <button
@@ -2043,7 +2072,7 @@ export default function CatalogPage() {
                         }`}
                       >
                         <div className="space-y-1">
-                          <Label className="text-xs">Preço de Venda</Label>
+                          <Label className="text-xs">Preço de Capa</Label>
                           <CurrencyInput
                             value={skuDraft.price || 0}
                             onValueChange={(price) => setSkuDraft({ ...skuDraft, price })}
@@ -2471,7 +2500,7 @@ export default function CatalogPage() {
                 </div>
                 <div className="space-y-1">
                   <Label htmlFor="kit-price" className="text-xs">
-                    Preço de Venda do Kit *
+                    Preço de Capa do Kit *
                   </Label>
                   <CurrencyInput
                     id="kit-price"
@@ -2696,7 +2725,7 @@ export default function CatalogPage() {
                       <tr>
                         <th className="p-3">Item / SKU</th>
                         <th className="p-3 w-24">Qtd</th>
-                        <th className="p-3">Preço Unitário Original</th>
+                        <th className="p-3">Preço de Capa</th>
                         <th className="p-3">Subtotal</th>
                         <th className="p-3 text-right w-14">Ação</th>
                       </tr>
@@ -2764,14 +2793,14 @@ export default function CatalogPage() {
                       <tfoot className="bg-muted/40 border-t border-border">
                         <tr>
                           <td colSpan={3} className="p-2.5 text-right text-muted-foreground">
-                            Soma dos preços originais:
+                            Soma dos Preços de Capa:
                           </td>
                           <td colSpan={2} className="p-2.5 font-semibold text-foreground">
                             {formatCurrencyBRL(
                               kitForm.items.reduce((acc, it) => acc + it.unitPrice * it.quantity, 0)
                             )}{' '}
                             <span className="text-muted-foreground font-normal">
-                              (Venda do Kit: {formatCurrencyBRL(kitForm.price)})
+                              (Preço de Capa do Kit: {formatCurrencyBRL(kitForm.price)})
                             </span>
                           </td>
                         </tr>
@@ -3133,6 +3162,7 @@ export default function CatalogPage() {
                     if (e.target.files?.[0]) {
                       setImportFile(e.target.files[0]);
                       setImportResult(null);
+                      setImportError(null);
                     }
                   }}
                 />
@@ -3144,6 +3174,9 @@ export default function CatalogPage() {
                 </h4>
                 <p className="text-xs text-muted-foreground mt-1">
                   Formatos aceitos: Microsoft Excel (.xlsx) ou CSV com codificação UTF-8
+                </p>
+                <p className="text-xs text-muted-foreground mt-1">
+                  Título da coluna de preço: “Preço de Capa”. Planilhas antigas, com “preco”, continuam valendo.
                 </p>
               </div>
 
@@ -3169,6 +3202,15 @@ export default function CatalogPage() {
                   <div className="w-full bg-muted rounded-full h-2 overflow-hidden">
                     <div className="bg-emerald-600 h-full transition-all duration-300" style={{ width: `${importProgress}%` }} />
                   </div>
+                </div>
+              )}
+
+              {importError && (
+                <div role="alert" className="p-3 rounded-xl border border-destructive/30 bg-destructive/10 text-xs text-destructive flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <span>
+                    <strong>A importação falhou.</strong> {importError}
+                  </span>
                 </div>
               )}
 
@@ -3203,7 +3245,6 @@ export default function CatalogPage() {
                           <tr>
                             <th className="p-2.5">Linha</th>
                             <th className="p-2.5">Identificador</th>
-                            <th className="p-2.5">Dado Inválido</th>
                             <th className="p-2.5">Motivo da Rejeição</th>
                           </tr>
                         </thead>
@@ -3212,7 +3253,6 @@ export default function CatalogPage() {
                             <tr key={idx} className="hover:bg-muted/40">
                               <td className="p-2.5 font-bold font-mono">Linha {err.rowNumber}</td>
                               <td className="p-2.5 font-mono text-primary">{err.skuOrTitle}</td>
-                              <td className="p-2.5 font-mono text-destructive">{err.invalidData}</td>
                               <td className="p-2.5 text-muted-foreground">{err.reason}</td>
                             </tr>
                           ))}

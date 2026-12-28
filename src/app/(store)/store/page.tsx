@@ -10,7 +10,7 @@ import { useCartStore } from '@/lib/stores/cartStore';
 import { useBrowsingHistoryStore } from '@/lib/stores/browsingHistoryStore';
 import { BookCarouselShelf } from '@/components/store/BookCarouselShelf';
 import { formatCurrencyBRL } from '@/lib/utils/formatters';
-import { defaultSku, resolveSkuAvailableStock } from '@/lib/utils/catalogHelpers';
+import { defaultSku, distributionLabel, resolveSkuAvailableStock } from '@/lib/utils/catalogHelpers';
 import type { Category, Product } from '@/types/catalog';
 import type { StoreBanner } from '@/types/settings';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
@@ -31,7 +31,7 @@ import {
   ChevronRight,
 } from 'lucide-react';
 
-type QuickTab = 'ALL' | 'PROMOS' | 'EBOOKS';
+type QuickTab = 'ALL' | 'PROMOS' | 'EBOOKS' | 'DOACAO' | 'DOWNLOAD_GRATUITO';
 
 function StoreCatalogContent() {
   const searchParams = useSearchParams();
@@ -124,6 +124,11 @@ function StoreCatalogContent() {
     if (quickTab === 'EBOOKS') {
       return products.filter((p) =>
         (p.skus || []).some((s) => Boolean(s.isEbook || s.ebookMetadata))
+      );
+    }
+    if (quickTab === 'DOACAO' || quickTab === 'DOWNLOAD_GRATUITO') {
+      return products.filter((p) =>
+        (p.skus || []).some((s) => s.active !== false && s.distribution === quickTab)
       );
     }
     return products;
@@ -369,6 +374,8 @@ function StoreCatalogContent() {
                 { id: 'ALL', label: 'Todos os Livros' },
                 { id: 'PROMOS', label: 'Em Promoção' },
                 { id: 'EBOOKS', label: 'E-books PDF/EPUB' },
+                { id: 'DOACAO', label: 'Para doação' },
+                { id: 'DOWNLOAD_GRATUITO', label: 'Download gratuito' },
               ] as const
             ).map((tab) => (
               <Button
@@ -424,7 +431,10 @@ function StoreCatalogContent() {
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
             {paginatedProducts.map((book) => {
-              const primarySku = defaultSku(book);
+              // Com um filtro de doação ou download, o cartão mostra a variação que passou no filtro
+              const primarySku =
+                book.skus?.find((s) => s.active !== false && s.distribution === quickTab) ?? defaultSku(book);
+              const offerLabel = distributionLabel(primarySku);
               const coverUrl = book.coverUrl || primarySku?.coverUrl;
               const authorNames =
                 (book.authors || [])
@@ -434,6 +444,7 @@ function StoreCatalogContent() {
               const regularPrice = primarySku?.price || 0;
               const promoPrice = primarySku?.promotionalPrice;
               const hasPromo =
+                !offerLabel &&
                 promoPrice !== undefined &&
                 promoPrice !== null &&
                 promoPrice > 0 &&
@@ -520,11 +531,11 @@ function StoreCatalogContent() {
                     <div className="flex flex-col">
                       {hasPromo && (
                         <span className="text-[11px] text-muted-foreground line-through">
-                          {formatCurrencyBRL(regularPrice)}
+                          Preço de Capa: {formatCurrencyBRL(regularPrice)}
                         </span>
                       )}
                       <span className="font-bold text-foreground text-base">
-                        {effectivePrice > 0 ? formatCurrencyBRL(effectivePrice) : 'Gratuito'}
+                        {offerLabel || (effectivePrice > 0 ? formatCurrencyBRL(effectivePrice) : 'Gratuito')}
                       </span>
                       {previewAttachment?.url && (
                         <a
@@ -539,6 +550,13 @@ function StoreCatalogContent() {
                       )}
                     </div>
 
+                    {offerLabel && primarySku?.active !== false ? (
+                      <Link href={`/store/products/${book.slug}?sku=${primarySku!.id}`}>
+                        <Button size="sm" variant="secondary" className="text-xs h-8 shrink-0">
+                          {primarySku!.distribution === 'DOACAO' ? 'Solicitar' : 'Baixar'}
+                        </Button>
+                      </Link>
+                    ) : (
                     <Button
                       size="sm"
                       variant="default"
@@ -549,6 +567,7 @@ function StoreCatalogContent() {
                       <ShoppingBag className="w-3.5 h-3.5 mr-1" />
                       {primarySku?.active === false ? 'Fora de venda' : !isEbook && stock <= 0 ? 'Esgotado' : 'Adicionar'}
                     </Button>
+                    )}
                   </CardContent>
                 </Card>
               );

@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
+import { storeToday } from '@/lib/utils/promotion';
 
 const MAX_HISTORY_ITEMS = 16;
 
@@ -52,6 +53,13 @@ export const useBrowsingHistoryStore = create<BrowsingHistoryState>()(
       name: 'livraria-browsing-history',
       storage: createJSONStorage(() => localStorage),
       partialize: (state) => ({ items: state.items }),
+      // O preço guardado é o do dia da visita: de um dia para o outro a promoção pode ter terminado
+      merge: (saved, current) => ({
+        ...current,
+        items: ((saved as Partial<BrowsingHistoryState>)?.items ?? []).map((item) =>
+          storeToday(item.viewedAt) === storeToday() ? item : { ...item, promotionalPrice: undefined }
+        ),
+      }),
     }
   )
 );

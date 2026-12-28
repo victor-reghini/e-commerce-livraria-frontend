@@ -95,7 +95,7 @@ export function openPrintableThermalReceipt(receipt: ThermalReceipt): void {
   </div>
 
   <div class="center bold">${escapeHtml(receipt.companyName)}</div>
-  <div class="center">CNPJ: ${escapeHtml(receipt.companyCnpj)}</div>
+  ${receipt.companyCnpj ? `<div class="center">CNPJ: ${escapeHtml(receipt.companyCnpj)}</div>` : ''}
   <div class="center">${escapeHtml(receipt.address)}</div>
   <div class="divider"></div>
   <div class="center bold">CUPOM NAO FISCAL / EXTRATO NFC-e</div>

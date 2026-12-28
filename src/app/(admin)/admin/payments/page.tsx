@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { settingsApi } from '@/lib/api/settings';
-import type { PagarmeSettings } from '@/types/settings';
+import type { PagarmeSettings, PaymentMode } from '@/types/settings';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -30,7 +30,7 @@ const DEFAULT_PAGARME: PagarmeSettings = {
   publicKey: '',
   apiKey: '',
   webhookSecret: '',
-  statementDescriptor: 'LIVRARIA EDUEM',
+  statementDescriptor: 'LIVRARIAEDUEM',
   pixEnabled: true,
   pixExpirationMinutes: 30,
   creditCardEnabled: true,
@@ -41,11 +41,36 @@ const DEFAULT_PAGARME: PagarmeSettings = {
   boletoInstructions: 'Não receber após o vencimento.',
 };
 
+const MODE_NOTICES: Record<PaymentMode, { title: string; text: string; className: string }> = {
+  SIMULADO: {
+    title: 'Modo simulado: nenhum pagamento é cobrado',
+    text: 'A loja está sem chave secreta do Pagar.me. Todo cartão é aprovado e o PIX e o boleto são de mentira. Serve só para testar: cadastre as chaves abaixo antes de vender de verdade.',
+    className: 'bg-amber-500/10 border-amber-500/40 text-amber-800 dark:text-amber-300',
+  },
+  SANDBOX: {
+    title: 'Ambiente de teste do Pagar.me',
+    text: 'A chave cadastrada é de teste: os pedidos chegam ao Pagar.me, mas nada é cobrado de verdade.',
+    className: 'bg-amber-500/10 border-amber-500/40 text-amber-800 dark:text-amber-300',
+  },
+  PRODUCAO: {
+    title: 'Cobrança real ligada',
+    text: 'Os pagamentos da loja são cobrados pelo Pagar.me.',
+    className: 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300',
+  },
+  INDISPONIVEL: {
+    title: 'A loja não está aceitando pagamento online',
+    text: 'O gateway está desativado ou falta a chave secreta. Os clientes não conseguem concluir a compra.',
+    className: 'bg-destructive/10 border-destructive/30 text-destructive',
+  },
+};
+
 export default function PagarmeSettingsPage() {
   const [form, setForm] = useState<PagarmeSettings>(DEFAULT_PAGARME);
   const [hasApiKey, setHasApiKey] = useState(false);
   const [apiKeyPreview, setApiKeyPreview] = useState<string | undefined>();
   const [hasWebhookSecret, setHasWebhookSecret] = useState(false);
+  const [mode, setMode] = useState<PaymentMode | undefined>();
+  const [webhookUrl, setWebhookUrl] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [copiedWebhook, setCopiedWebhook] = useState(false);
@@ -53,10 +78,19 @@ export default function PagarmeSettingsPage() {
     null
   );
 
+  const loadMode = async () => {
+    try {
+      setMode((await settingsApi.getPublicStoreConfig()).paymentOptions?.mode);
+    } catch {
+      setMode(undefined);
+    }
+  };
+
   const loadConfig = async () => {
     setIsLoading(true);
     try {
-      const tenant = await settingsApi.getCurrentTenant();
+      const [tenant] = await Promise.all([settingsApi.getCurrentTenant(), loadMode()]);
+      setWebhookUrl(`${API_BASE_URL}/api/v1/webhooks/pagarme/${tenant.id}`);
       const pg = tenant.settings?.pagarme;
       if (pg) {
         setHasApiKey(Boolean(pg.hasApiKey));
@@ -83,8 +117,22 @@ export default function PagarmeSettingsPage() {
     loadConfig();
   }, []);
 
-  const handleSave = async (e: React.FormEvent) => {
+  const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
+    save(false);
+  };
+
+  const handleRemoveKey = () => {
+    if (
+      window.confirm(
+        'Remover a chave secreta? A loja deixa de cobrar pelo Pagar.me até outra chave ser cadastrada.'
+      )
+    ) {
+      save(true);
+    }
+  };
+
+  const save = async (removeApiKey: boolean) => {
     setIsSaving(true);
     setFeedback(null);
     try {
@@ -92,6 +140,7 @@ export default function PagarmeSettingsPage() {
         settings: {
           pagarme: {
             ...form,
+            ...(removeApiKey ? { apiKey: '', removeApiKey: true } : {}),
             pixExpirationMinutes: Number(form.pixExpirationMinutes) || 30,
             maxInstallments: Math.min(12, Math.max(1, Number(form.maxInstallments) || 12)),
             interestFreeInstallments: Math.min(
@@ -111,14 +160,17 @@ export default function PagarmeSettingsPage() {
         apiKey: '',
         webhookSecret: '',
       }));
+      await loadMode();
       setFeedback({
         type: 'success',
         text: 'Configurações do gateway Pagar.me V5 atualizadas com sucesso.',
       });
-    } catch {
+    } catch (err) {
       setFeedback({
         type: 'error',
-        text: 'Erro ao salvar configurações do Pagar.me.',
+        text:
+          (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
+          'Erro ao salvar configurações do Pagar.me.',
       });
     } finally {
       setIsSaving(false);
@@ -127,7 +179,7 @@ export default function PagarmeSettingsPage() {
 
   const handleCopyWebhookUrl = async () => {
     try {
-      await navigator.clipboard.writeText(`${API_BASE_URL}/api/v1/webhooks/pagarme`);
+      await navigator.clipboard.writeText(webhookUrl);
       setCopiedWebhook(true);
       setTimeout(() => setCopiedWebhook(false), 2500);
     } catch {
@@ -163,6 +215,13 @@ export default function PagarmeSettingsPage() {
           </Button>
         </div>
       </div>
+
+      {mode && (
+        <div role="status" className={`p-4 rounded-lg border text-sm ${MODE_NOTICES[mode].className}`}>
+          <p className="font-semibold">{MODE_NOTICES[mode].title}</p>
+          <p className="text-xs mt-1">{MODE_NOTICES[mode].text}</p>
+        </div>
+      )}
 
       {feedback && (
         <div
@@ -252,11 +311,21 @@ export default function PagarmeSettingsPage() {
                 placeholder={hasApiKey ? 'Preencha para substituir a chave atual' : 'sk_test_...'}
                 className="h-9 text-xs font-mono"
               />
+              {hasApiKey && (
+                <button
+                  type="button"
+                  onClick={handleRemoveKey}
+                  disabled={isSaving}
+                  className="text-xs text-destructive hover:underline"
+                >
+                  Remover chave
+                </button>
+              )}
             </div>
 
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
-                <Label className="text-xs">Segredo do Webhook (HMAC)</Label>
+                <Label className="text-xs">Senha do Webhook</Label>
                 {hasWebhookSecret && (
                   <Badge variant="secondary" className="text-[10px]">
                     Configurado
@@ -267,18 +336,18 @@ export default function PagarmeSettingsPage() {
                 type="password"
                 value={form.webhookSecret || ''}
                 onChange={(e) => setForm({ ...form, webhookSecret: e.target.value })}
-                placeholder={hasWebhookSecret ? 'Preencha para substituir' : 'whsec_...'}
+                placeholder={hasWebhookSecret ? 'Preencha para substituir' : 'A mesma senha cadastrada no Pagar.me'}
                 className="h-9 text-xs font-mono"
               />
             </div>
 
             <div className="space-y-1.5">
-              <Label className="text-xs">Nome na Fatura do Cartão (máx. 22 chars)</Label>
+              <Label className="text-xs">Nome na Fatura do Cartão (até 13 letras)</Label>
               <Input
-                maxLength={22}
-                value={form.statementDescriptor || ''}
+                maxLength={13}
+                value={(form.statementDescriptor || '').slice(0, 13)}
                 onChange={(e) => setForm({ ...form, statementDescriptor: e.target.value.toUpperCase() })}
-                placeholder="LIVRARIA EDUEM"
+                placeholder="LIVRARIAEDUEM"
                 className="h-9 text-xs font-mono"
               />
             </div>
@@ -391,7 +460,7 @@ export default function PagarmeSettingsPage() {
             </CardHeader>
             <CardContent className="space-y-3">
               <div className="space-y-1">
-                <Label className="text-xs">Vencimento padrão (dias úteis)</Label>
+                <Label className="text-xs">Vencimento padrão (dias corridos)</Label>
                 <Input
                   type="number"
                   min={1}

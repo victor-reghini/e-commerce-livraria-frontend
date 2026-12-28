@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { ecommerceApi } from '@/lib/api/ecommerce';
 import { catalogApi } from '@/lib/api/catalog';
+import { useAuthStore } from '@/lib/stores/authStore';
 import { useCartStore } from '@/lib/stores/cartStore';
 import { useBrowsingHistoryStore } from '@/lib/stores/browsingHistoryStore';
 import {
@@ -17,6 +18,7 @@ import {
   sanitizeCatalogingSheetText,
   extractPreviewLinksFromCatalogingSheet,
   defaultSku,
+  distributionLabel,
 } from '@/lib/utils/catalogHelpers';
 import type { Product, Sku } from '@/types/catalog';
 import type { ShippingQuote } from '@/types/ecommerce';
@@ -30,6 +32,7 @@ import {
   BookOpen,
   ShoppingCart,
   Zap,
+  Download,
   Truck,
   Paperclip,
   CheckCircle2,
@@ -72,9 +75,15 @@ export default function ProductDetailPage() {
   const [relatedBooks, setRelatedBooks] = useState<CarouselBookItem[]>([]);
   const [loadingRelated, setLoadingRelated] = useState(false);
   const [zipInput, setZipInput] = useState(shippingZip || '');
+  // Ao recarregar a página, o CEP guardado no aparelho só chega depois do primeiro render
+  useEffect(() => {
+    setZipInput((current) => current || shippingZip);
+  }, [shippingZip]);
   const [previewQuotes, setPreviewQuotes] = useState<ShippingQuote[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
+  const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
 
   useEffect(() => {
     setMounted(true);
@@ -90,7 +99,8 @@ export default function ProductDetailPage() {
         const data = await ecommerceApi.getStoreProductBySlug(slug);
         if (!active) return;
         setProduct(data);
-        const firstSku = defaultSku(data) ?? null;
+        const wanted = new URLSearchParams(window.location.search).get('sku');
+        const firstSku = data.skus.find((s) => s.id === wanted) ?? defaultSku(data) ?? null;
         setSelectedSku(firstSku);
         setSelectedImageUrl(data.coverUrl || firstSku?.coverUrl || null);
       } catch {
@@ -310,6 +320,7 @@ export default function ProductDetailPage() {
   const hasPromo =
     promoPrice !== undefined && promoPrice !== null && promoPrice > 0 && promoPrice < regularPrice;
   const effectivePrice = hasPromo ? promoPrice! : regularPrice;
+  const offerLabel = distributionLabel(selectedSku);
   const isEbook = Boolean(selectedSku?.isEbook || selectedSku?.ebookMetadata);
   const availableStock = selectedSku?.availableStock ?? 0;
   // Fora de venda: a página continua abrindo por links antigos, mas a loja recusa a compra
@@ -362,6 +373,16 @@ export default function ProductDetailPage() {
     );
     if (goToCheckout && added) {
       router.push('/store/checkout');
+    }
+  };
+
+  const handleFreeDownload = async () => {
+    if (!selectedSku) return;
+    setDownloadError(null);
+    try {
+      window.location.assign(await catalogApi.getEbookDownloadUrl(selectedSku.id));
+    } catch {
+      setDownloadError('Não foi possível baixar o arquivo. Tente de novo em instantes.');
     }
   };
 
@@ -488,7 +509,8 @@ export default function ProductDetailPage() {
                         )}
                       </div>
                       <div className="text-primary font-bold mt-0.5">
-                        {skuFinalPrice > 0 ? formatCurrencyBRL(skuFinalPrice) : 'Gratuito'}
+                        {distributionLabel(sku) ||
+                          (skuFinalPrice > 0 ? formatCurrencyBRL(skuFinalPrice) : 'Gratuito')}
                       </div>
                     </button>
                   );
@@ -560,7 +582,7 @@ export default function ProductDetailPage() {
                             {hasItemPromo ? (
                               <>
                                 <span className="text-[10px] text-muted-foreground line-through block">
-                                  {formatCurrencyBRL(regularItemPrice)}
+                                  Preço de Capa: {formatCurrencyBRL(regularItemPrice)}
                                 </span>
                                 <span className="font-bold text-foreground">
                                   {formatCurrencyBRL(promoItemPrice!)}
@@ -614,13 +636,18 @@ export default function ProductDetailPage() {
             <CardContent className="p-5 space-y-4">
               <div className="flex flex-wrap items-end justify-between gap-4">
                 <div>
-                  {hasPromo && (
+                  {hasPromo && !offerLabel && (
                     <span className="text-sm text-muted-foreground line-through block">
-                      Preço de capa: {formatCurrencyBRL(regularPrice)}
+                      Preço de Capa: {formatCurrencyBRL(regularPrice)}
+                    </span>
+                  )}
+                  {effectivePrice > 0 && (
+                    <span className="text-xs font-medium text-muted-foreground block">
+                      {hasPromo ? 'Preço Promocional' : 'Preço de Capa'}
                     </span>
                   )}
                   <div className="text-3xl font-extrabold text-foreground">
-                    {effectivePrice > 0 ? formatCurrencyBRL(effectivePrice) : 'Gratuito'}
+                    {offerLabel || (effectivePrice > 0 ? formatCurrencyBRL(effectivePrice) : 'Gratuito')}
                   </div>
                 </div>
 
@@ -630,7 +657,7 @@ export default function ProductDetailPage() {
                   ) : isEbook ? (
                     <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30 gap-1">
                       <FileText className="w-3.5 h-3.5" />
-                      Download imediato ({selectedSku?.ebookMetadata?.fileFormat || 'Digital'})
+                      {selectedSku?.distribution === 'DOACAO' ? 'Livro digital' : 'Download imediato'} ({selectedSku?.ebookMetadata?.fileFormat || 'Digital'})
                     </Badge>
                   ) : availableStock > 0 ? (
                     <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30 gap-1">
@@ -643,6 +670,40 @@ export default function ProductDetailPage() {
                 </div>
               </div>
 
+              {offerLabel ? (
+                <div className="space-y-2">
+                  {selectedSku!.distribution === 'DOACAO' ? (
+                    canBuy ? (
+                      <Link href={`/store/donation?livro=${product.slug}&sku=${selectedSku!.id}`} className="block">
+                        <Button className="w-full">Solicitar doação</Button>
+                      </Link>
+                    ) : (
+                      <Button className="w-full" disabled>
+                        Solicitar doação
+                      </Button>
+                    )
+                  ) : isAuthenticated ? (
+                    <Button className="w-full" disabled={!forSale} onClick={handleFreeDownload}>
+                      <Download className="w-4 h-4 mr-2" />
+                      Baixar de graça
+                    </Button>
+                  ) : (
+                    <Link href="/login" className="block">
+                      <Button className="w-full">Entrar para baixar de graça</Button>
+                    </Link>
+                  )}
+                  <p className="text-xs text-muted-foreground">
+                    {selectedSku!.distribution === 'DOACAO'
+                      ? 'O livro é gratuito. A loja analisa a solicitação antes de enviar.'
+                      : 'O arquivo é gratuito para quem tem conta na loja.'}
+                  </p>
+                  {downloadError && (
+                    <p role="alert" className="text-xs text-destructive">
+                      {downloadError}
+                    </p>
+                  )}
+                </div>
+              ) : (
               <div className="flex flex-col sm:flex-row gap-3">
                 <Button
                   className="flex-1"
@@ -662,6 +723,7 @@ export default function ProductDetailPage() {
                   Comprar Agora
                 </Button>
               </div>
+              )}
 
               {previewAttachments.length > 0 && (
                 <div className="pt-2 border-t border-border flex flex-wrap gap-2">
@@ -684,7 +746,7 @@ export default function ProductDetailPage() {
           </Card>
 
           {/* Shipping Simulator */}
-          {!isEbook && (
+          {!isEbook && !offerLabel && (
             <Card>
               <CardContent className="p-4 space-y-3">
                 <div className="flex items-center gap-2 text-xs font-semibold text-foreground">

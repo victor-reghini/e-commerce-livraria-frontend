@@ -43,7 +43,8 @@ export function formatExpiry(raw: string): string {
   return `${digits.slice(0, 2)}/${digits.slice(2)}`;
 }
 
-export function generatePagarmeCardToken(cardNumber: string): string {
+/** Token de mentira do modo simulado. No modo real quem gera é o Pagar.me (lib/api/pagarme.ts). */
+export function generateSimulatedCardToken(cardNumber: string): string {
   const digits = cardNumber.replace(/\D/g, '');
   const brand = detectCardBrand(digits).toLowerCase();
   const suffix = digits.slice(-4) || '0000';

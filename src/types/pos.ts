@@ -114,6 +114,9 @@ export interface OfflineCatalogItem {
   title: string;
   price: number;
   promotionalPrice?: number | null;
+  registeredPromotionalPrice?: number | null;
+  promotionStartsOn?: string | null;
+  promotionEndsOn?: string | null;
   catalogPrice?: number;
   eventPrice?: number | null;
   coverUrl?: string | null;
@@ -134,12 +137,13 @@ export interface OfflineBatchSyncResult {
   alreadyProcessedDuplicates: number;
   failures: number;
   processedSales: PosSale[];
+  failureReasons?: string[];
 }
 
 export interface ThermalReceipt {
   saleNumber: string;
   companyName: string;
-  companyCnpj: string;
+  companyCnpj?: string;
   address: string;
   emissionDate: string;
   items: Array<{

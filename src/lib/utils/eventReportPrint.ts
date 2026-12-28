@@ -1,6 +1,6 @@
 import type { FairEventDetail } from '@/types/events';
 
-function escapeHtml(text: string | null | undefined): string {
+export function escapeHtml(text: string | null | undefined): string {
   if (!text) return '';
   return text
     .replace(/&/g, '&amp;')
@@ -10,7 +10,7 @@ function escapeHtml(text: string | null | undefined): string {
     .replace(/'/g, '&#39;');
 }
 
-function formatMoney(value: number | null | undefined): string {
+export function formatMoney(value: number | null | undefined): string {
   const num = Number(value ?? 0);
   return num.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
@@ -20,7 +20,7 @@ function formatPct(value: number | null | undefined): string {
   return num.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
-function formatPeriodDate(dateStr?: string | null): string {
+export function formatPeriodDate(dateStr?: string | null): string {
   if (!dateStr) return '-';
   const parts = dateStr.split('-');
   if (parts.length === 3) {
@@ -240,7 +240,7 @@ export function openPrintableFairEventReport(detail: FairEventDetail): void {
         <th class="th-product-left" style="width: 48%;">Título</th>
         <th class="th-product" style="width: 6%;">Est. Inicial</th>
         <th class="th-product" style="width: 7%;">${stockColLabel}</th>
-        <th class="th-product" style="width: 7%;">Preço Capa</th>
+        <th class="th-product" style="width: 7%;">Preço de Capa</th>
         <th class="th-product" style="width: 7%;">Preço Evento</th>
         <th class="th-product" style="width: 5%;">Doações</th>
         <th class="th-product" style="width: 6%;">Extravios</th>
@@ -395,7 +395,7 @@ export function exportFairEventCsv(detail: FairEventDetail): void {
       'Titulo',
       'Estoque Inicial',
       isClosed ? 'Devolvidos' : 'Estoque Atual',
-      'Preco de Capa',
+      'Preço de Capa',
       'Preco Evento',
       'Doacoes',
       'Extravios',
@@ -450,6 +450,10 @@ export function exportFairEventCsv(detail: FairEventDetail): void {
   rows.push(['Total Despesas', '', detail.summary.totalExpenses.toFixed(2)]);
   rows.push(['Saldo', '', detail.summary.netBalance.toFixed(2)]);
 
+  downloadCsv(rows, `${detail.companyCode.toLowerCase()}-relatorio-evento.csv`);
+}
+
+export function downloadCsv(rows: string[][], fileName: string): void {
   const csvContent =
     '\uFEFF' +
     rows
@@ -462,7 +466,7 @@ export function exportFairEventCsv(detail: FairEventDetail): void {
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = `${detail.companyCode.toLowerCase()}-relatorio-evento.csv`;
+  link.download = fileName;
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);

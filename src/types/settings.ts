@@ -46,6 +46,8 @@ export interface PagarmeSettings {
   publicKey?: string;
   apiKey?: string;
   hasApiKey?: boolean;
+  /** Só no envio: apaga a chave guardada (campo em branco significa manter). */
+  removeApiKey?: boolean;
   apiKeyPreview?: string;
   webhookSecret?: string;
   hasWebhookSecret?: boolean;
@@ -119,6 +121,9 @@ export interface AssetUploadResponse {
   expiresInSeconds: number;
 }
 
+/** SIMULADO: nada é cobrado. SANDBOX: Pagar.me com chave de teste. INDISPONIVEL: a loja não cobra. */
+export type PaymentMode = 'SIMULADO' | 'SANDBOX' | 'PRODUCAO' | 'INDISPONIVEL';
+
 export interface PublicStoreConfig {
   tenantId: string;
   name: string;
@@ -144,6 +149,7 @@ export interface PublicStoreConfig {
     interestFreeInstallments: number;
     boletoEnabled: boolean;
     publicKey?: string;
+    mode?: PaymentMode;
   };
   banners: StoreBanner[];
 }

@@ -9,15 +9,19 @@ import { posApi } from '@/lib/api/pos';
 import { pdvDb, type LocalCatalogItem, type LocalOfflineSale } from '@/lib/db';
 import { canOperateBranch } from '@/lib/utils/branches';
 import { getEventPriceMap } from '@/lib/utils/eventPricing';
+import { storeToday, withPriceOfDay } from '@/lib/utils/promotion';
 import type { Company } from '@/types/stock';
 import type { CashShift, PosSale } from '@/types/pos';
 import { PdvTerminalTab } from '@/components/pdv/PdvTerminalTab';
 import { PdvShiftTab } from '@/components/pdv/PdvShiftTab';
+import { PdvEventDaysTab } from '@/components/pdv/PdvEventDaysTab';
 import { PdvSyncTab } from '@/components/pdv/PdvSyncTab';
+import { PdvThemeToggle } from '@/components/pdv/PdvThemeToggle';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { PdvScreenSkeleton } from '@/components/ui/skeleton';
 import {
+  CalendarCheck,
   Smartphone,
   ScanBarcode,
   Coins,
@@ -31,7 +35,7 @@ import {
   MapPin,
 } from 'lucide-react';
 
-type PdvTab = 'terminal' | 'shift' | 'sync';
+type PdvTab = 'terminal' | 'shift' | 'days' | 'sync';
 
 function extractErr(err: unknown, fallback: string): string {
   if (err && typeof err === 'object' && 'response' in err) {
@@ -98,22 +102,9 @@ function PdvWorkspaceContent() {
         pdvDb.offlineSales.orderBy('createdAt').reverse().toArray(),
       ]);
       const localPrices = compId ? await getEventPriceMap(compId) : {};
-      const merged = allCat.map((item) => {
-        const localOverride = localPrices[item.id];
-        const baseCatalogPrice = item.catalogPrice ?? item.price;
-        if (localOverride !== undefined) {
-          return {
-            ...item,
-            catalogPrice: baseCatalogPrice,
-            eventPrice: localOverride,
-            price: localOverride,
-            isEventPrice: localOverride !== baseCatalogPrice,
-            promoSource:
-              localOverride !== baseCatalogPrice ? ('EVENT' as const) : undefined,
-          };
-        }
-        return item;
-      });
+      const merged = allCat.map((item) =>
+        withPriceOfDay({ ...item, eventPrice: localPrices[item.id] ?? item.eventPrice })
+      );
       merged.sort((a, b) => b.stock - a.stock || a.title.localeCompare(b.title, 'pt-BR'));
       setCatalogItems(merged);
       setOfflineSales(
@@ -169,39 +160,8 @@ function PdvWorkspaceContent() {
         const localEventPrices = await getEventPriceMap(compId);
         const nowIso = res.synchronizedAt || new Date().toISOString();
 
-        const rows: LocalCatalogItem[] = (res.items || []).map((item) => {
-          const catalogPrice = item.catalogPrice ?? item.price;
-          const sitePromo =
-            item.promotionalPrice !== undefined &&
-            item.promotionalPrice !== null &&
-            item.promotionalPrice > 0 &&
-            item.promotionalPrice < catalogPrice
-              ? item.promotionalPrice
-              : undefined;
-          const localOverride = localEventPrices[item.skuId];
-          const backendEventPrice =
-            item.eventPrice !== undefined && item.eventPrice !== null
-              ? item.eventPrice
-              : undefined;
-          const effectiveEventPrice =
-            localOverride !== undefined ? localOverride : backendEventPrice;
-
-          let finalPrice = catalogPrice;
-          let isEventPrice = false;
-          let promoSource: 'EVENT' | 'SITE' | undefined;
-
-          if (effectiveEventPrice !== undefined) {
-            finalPrice = effectiveEventPrice;
-            isEventPrice = effectiveEventPrice !== catalogPrice;
-            if (effectiveEventPrice !== catalogPrice) {
-              promoSource = 'EVENT';
-            }
-          } else if (sitePromo !== undefined) {
-            finalPrice = sitePromo;
-            promoSource = 'SITE';
-          }
-
-          return {
+        const rows: LocalCatalogItem[] = (res.items || []).map((item) =>
+          withPriceOfDay({
             id: item.skuId,
             companyId: compId,
             productId: item.productId,
@@ -209,17 +169,18 @@ function PdvWorkspaceContent() {
             sku: item.skuCode,
             ean: item.barcode || undefined,
             isbn: item.isbn || undefined,
-            price: finalPrice,
-            catalogPrice,
-            promotionalPrice: sitePromo,
-            eventPrice: effectiveEventPrice,
-            isEventPrice,
-            promoSource,
+            price: item.price,
+            catalogPrice: item.catalogPrice ?? item.price,
+            // Uma API ainda sem o período da promoção só informa a que está em vigor
+            registeredPromotionalPrice: item.registeredPromotionalPrice ?? item.promotionalPrice ?? undefined,
+            promotionStartsOn: item.promotionStartsOn || undefined,
+            promotionEndsOn: item.promotionEndsOn || undefined,
+            eventPrice: localEventPrices[item.skuId] ?? item.eventPrice ?? undefined,
             stock: item.availableStock,
             coverUrl: item.coverUrl || undefined,
             updatedAt: nowIso,
-          };
-        });
+          })
+        );
 
         await pdvDb.transaction('rw', pdvDb.catalog, async () => {
           const stale = await pdvDb.catalog.where('companyId').equals(compId).primaryKeys();
@@ -304,6 +265,9 @@ function PdvWorkspaceContent() {
           setSuccessMsg(
             `Sincronização concluída: ${res.successfullyProcessed} enviada(s), ${res.alreadyProcessedDuplicates} duplicata(s) ignorada(s), ${res.failures} falha(s).`
           );
+          if (res.failureReasons?.length) {
+            setErrorMsg(`Vendas que continuam na fila: ${res.failureReasons.join(' ')}`);
+          }
         }
       } catch (err) {
         if (showFeedback) {
@@ -327,6 +291,17 @@ function PdvWorkspaceContent() {
     loadShiftAndSales(selectedCompanyId);
   }, [selectedCompanyId, loadLocalState, syncCatalogForCompany, loadShiftAndSales]);
 
+  // Caixa aberto na virada do dia: promoções começam e terminam sem precisar recarregar
+  useEffect(() => {
+    let day = storeToday();
+    const timer = setInterval(() => {
+      if (storeToday() === day) return;
+      day = storeToday();
+      loadLocalState(selectedCompanyId);
+    }, 60_000);
+    return () => clearInterval(timer);
+  }, [selectedCompanyId, loadLocalState]);
+
   useEffect(() => {
     if (isOnline) {
       flushOfflineQueue(false);
@@ -335,18 +310,19 @@ function PdvWorkspaceContent() {
 
   const pendingOfflineCount = offlineSales.filter((s) => !s.synced).length;
   const companyDisplayName = selectedCompany?.name || 'Unidade / Balcão';
+  const isEventLocation = Boolean(selectedCompany && !selectedCompany.headquarters);
 
   return (
     <div className="flex-1 flex flex-col p-4 sm:p-6 max-w-7xl mx-auto w-full gap-5">
       {/* Top Header */}
-      <div className="sticky top-0 z-30 bg-slate-900/95 backdrop-blur -mx-4 sm:-mx-6 px-4 sm:px-6 pt-3 pb-4 -mt-4 sm:-mt-6 border-b border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="sticky top-0 z-30 bg-slate-100/95 dark:bg-slate-900/95 backdrop-blur -mx-4 sm:-mx-6 px-4 sm:px-6 pt-3 pb-4 -mt-4 sm:-mt-6 border-b border-slate-200 dark:border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0">
+          <div className="w-10 h-10 rounded-xl bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0">
             <Smartphone className="w-5 h-5" />
           </div>
           <div>
-            <h1 className="font-bold text-lg leading-tight text-white">PDV Móvel & Balcão</h1>
-            <p className="text-xs text-slate-400">
+            <h1 className="font-bold text-lg leading-tight text-slate-900 dark:text-white">PDV Móvel & Balcão</h1>
+            <p className="text-xs text-slate-600 dark:text-slate-400">
               Operador: {user?.name || 'Usuário'} •{' '}
               {currentShift ? `Turno ${currentShift.shiftNumber} Aberto` : 'Turno Automático / Fechado'}
             </p>
@@ -355,18 +331,18 @@ function PdvWorkspaceContent() {
 
         <div className="flex flex-wrap items-center gap-2.5">
           {companies.length > 0 && (
-            <div className="flex items-center gap-1.5 bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1">
-              <MapPin className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+            <div className="flex items-center gap-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1">
+              <MapPin className="w-3.5 h-3.5 text-blue-700 dark:text-blue-400 shrink-0" />
               <select
                 value={selectedCompanyId}
                 onChange={(e) => {
                   setSelectedCompanyId(e.target.value);
                   setActiveBranchId(e.target.value);
                 }}
-                className="bg-transparent text-xs text-white focus:outline-none max-w-[210px] truncate"
+                className="bg-transparent text-xs text-slate-900 dark:text-white focus:outline-none max-w-[210px] truncate"
               >
                 {activeCompanies.map((c) => (
-                  <option key={c.id} value={c.id} className="bg-slate-900 text-white">
+                  <option key={c.id} value={c.id} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
                     {c.headquarters ? 'Matriz' : 'Evento'}: {c.name} ({c.code})
                   </option>
                 ))}
@@ -378,17 +354,19 @@ function PdvWorkspaceContent() {
             variant="outline"
             className={
               isOnline
-                ? 'text-emerald-400 border-emerald-500/30 gap-1.5 py-1'
-                : 'text-amber-400 border-amber-500/30 gap-1.5 py-1'
+                ? 'text-emerald-700 dark:text-emerald-400 border-emerald-500/30 gap-1.5 py-1'
+                : 'text-amber-700 dark:text-amber-400 border-amber-500/30 gap-1.5 py-1'
             }
           >
             {isOnline ? <Wifi className="w-3.5 h-3.5" /> : <WifiOff className="w-3.5 h-3.5" />}
             {isOnline ? 'Online' : 'Offline-First'}
           </Badge>
 
+          <PdvThemeToggle />
+
           <Link
             href="/admin"
-            className="text-xs text-blue-400 hover:underline inline-flex items-center gap-1 px-2"
+            className="text-xs text-blue-700 dark:text-blue-400 hover:underline inline-flex items-center gap-1 px-2"
           >
             Backoffice <ArrowRight className="w-3.5 h-3.5" />
           </Link>
@@ -397,7 +375,7 @@ function PdvWorkspaceContent() {
             variant="ghost"
             size="sm"
             onClick={logout}
-            className="text-slate-400 hover:text-white"
+            className="text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
           >
             <LogOut className="w-4 h-4 mr-1" />
             Sair
@@ -412,8 +390,8 @@ function PdvWorkspaceContent() {
             type="button"
             onClick={() => setActiveTab('terminal')}
             className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold transition ${activeTab === 'terminal'
-              ? 'bg-emerald-600 text-white'
-              : 'bg-slate-800 border border-slate-700 text-slate-300 hover:text-white'
+              ? 'bg-emerald-700 dark:bg-emerald-600 text-white'
+              : 'bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
               }`}
           >
             <ScanBarcode className="w-4 h-4" />
@@ -425,19 +403,33 @@ function PdvWorkspaceContent() {
             onClick={() => setActiveTab('shift')}
             className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold transition ${activeTab === 'shift'
               ? 'bg-blue-600 text-white'
-              : 'bg-slate-800 border border-slate-700 text-slate-300 hover:text-white'
+              : 'bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
               }`}
           >
             <Coins className="w-4 h-4" />
             Controle de Turno
           </button>
 
+          {isEventLocation && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('days')}
+              className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold transition ${activeTab === 'days'
+                ? 'bg-violet-600 text-white'
+                : 'bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                }`}
+            >
+              <CalendarCheck className="w-4 h-4" />
+              Conferência Diária
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => setActiveTab('sync')}
             className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold transition ${activeTab === 'sync'
-              ? 'bg-amber-600 text-white'
-              : 'bg-slate-800 border border-slate-700 text-slate-300 hover:text-white'
+              ? 'bg-amber-700 dark:bg-amber-600 text-white'
+              : 'bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
               }`}
           >
             <RefreshCw className="w-4 h-4" />
@@ -450,13 +442,13 @@ function PdvWorkspaceContent() {
           </button>
         </div>
 
-        <span className="text-xs text-slate-400">
+        <span className="text-xs text-slate-600 dark:text-slate-400">
           {catalogItems.length} SKU(s) em cache local
         </span>
       </div>
 
       {errorMsg && (
-        <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-red-300 text-xs flex items-center justify-between gap-2">
+        <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-red-800 dark:text-red-300 text-xs flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <AlertCircle className="w-4 h-4 shrink-0" />
             <span>{errorMsg}</span>
@@ -468,7 +460,7 @@ function PdvWorkspaceContent() {
       )}
 
       {successMsg && (
-        <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs flex items-center justify-between gap-2">
+        <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-800 dark:text-emerald-300 text-xs flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 shrink-0" />
             <span>{successMsg}</span>
@@ -483,9 +475,10 @@ function PdvWorkspaceContent() {
         <PdvTerminalTab
           companyId={selectedCompanyId}
           companyName={companyDisplayName}
+          companyCnpj={selectedCompany?.cnpj}
           operatorId={user?.id || 'OPERATOR'}
           isOnline={isOnline}
-          isEventLocation={Boolean(selectedCompany && !selectedCompany.headquarters)}
+          isEventLocation={isEventLocation}
           catalogItems={catalogItems}
           isLoadingCatalog={isSyncingCatalog}
           currentShift={currentShift}
@@ -521,9 +514,24 @@ function PdvWorkspaceContent() {
         />
       )}
 
+      {activeTab === 'days' && isEventLocation && (
+        <PdvEventDaysTab
+          companyId={selectedCompanyId}
+          onError={(m) => {
+            setSuccessMsg(null);
+            setErrorMsg(m);
+          }}
+          onSuccess={(m) => {
+            setErrorMsg(null);
+            setSuccessMsg(m);
+          }}
+        />
+      )}
+
       {activeTab === 'sync' && (
         <PdvSyncTab
           companyName={companyDisplayName}
+          companyCnpj={selectedCompany?.cnpj}
           isOnline={isOnline}
           cachedCount={catalogItems.length}
           lastSyncAt={lastSyncAt}

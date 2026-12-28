@@ -13,6 +13,7 @@ import type { Branch } from '@/types/auth';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
+  BadgePercent,
   BookOpen,
   LayoutDashboard,
   Layers,
@@ -20,6 +21,7 @@ import {
   Boxes,
   CalendarCheck,
   FileSpreadsheet,
+  Gift,
   Receipt,
   Users,
   ShieldCheck,
@@ -41,11 +43,13 @@ const navItems = [
   { name: 'Dashboard', href: '/admin', icon: LayoutDashboard },
   { name: 'Pedidos', href: '/admin/orders', icon: ShoppingBag },
   { name: 'Catálogo & SKUs', href: '/admin/catalog', icon: Layers },
+  { name: 'Central de Promoções', href: '/admin/promotions', icon: BadgePercent },
   { name: 'Taxonomia', href: '/admin/taxonomy', icon: Tags },
   { name: 'Banners da Loja', href: '/admin/banners', icon: ImageIcon },
   { name: 'Estoque & Romaneio', href: '/admin/stock', icon: Boxes },
   { name: 'Feiras & Stands', href: '/admin/events', icon: CalendarCheck },
   { name: 'Orçamentos B2B', href: '/admin/budgets', icon: FileSpreadsheet },
+  { name: 'Doações', href: '/admin/donations', icon: Gift },
   { name: 'Fiscal & NF-e', href: '/admin/fiscal', icon: Receipt },
   { name: 'Frete & Correios', href: '/admin/shipping', icon: Truck },
   { name: 'Pagamentos (Pagar.me)', href: '/admin/payments', icon: CreditCard },
@@ -60,6 +64,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const { user, logout, activeBranchId, setActiveBranchId } = useAuthStore();
   const { tenantInfo, fetchTenantInfo } = useTenantStore();
   const [branches, setBranches] = useState<Branch[]>([]);
+  const [branchesFailed, setBranchesFailed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   useEffect(() => {
@@ -77,6 +82,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             : (data as unknown as { content?: Branch[] })?.content || [];
           const activeList = list.filter((b) => b.active !== false && canOperateBranch(user, b.id));
           setBranches(activeList);
+          setBranchesFailed(false);
           if (
             activeList.length > 0 &&
             (!activeBranchId || !activeList.some((b) => b.id === activeBranchId))
@@ -84,11 +90,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             setActiveBranchId(activeList[0].id);
           }
         })
-        .catch(() => {
-          if (!activeBranchId) {
-            setActiveBranchId('filial-matriz-01');
-          }
-        });
+        .catch(() => setBranchesFailed(true));
     };
 
     loadBranches();
@@ -218,7 +220,8 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                 <Building2 className="w-3.5 h-3.5 text-primary" />
                 <span className="text-muted-foreground hidden sm:inline">Filial Ativa:</span>
                 <select
-                  value={activeBranchId || ''}
+                  value={branches.length > 0 ? activeBranchId || '' : ''}
+                  disabled={branches.length === 0}
                   onChange={(e) => setActiveBranchId(e.target.value)}
                   className="bg-transparent font-medium focus:outline-none cursor-pointer pr-2 text-foreground"
                 >
@@ -229,8 +232,8 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                       </option>
                     ))
                   ) : (
-                    <option value="filial-matriz-01" className="bg-card text-foreground">
-                      Filial Matriz (São Paulo)
+                    <option value="" className="bg-card text-foreground">
+                      {branchesFailed ? 'Filiais não carregadas' : 'Nenhuma filial'}
                     </option>
                   )}
                 </select>

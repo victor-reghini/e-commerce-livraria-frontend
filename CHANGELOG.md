@@ -7,6 +7,45 @@ e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ---
 
+## [Não lançado] - 2026-12-28
+
+> Publique **depois** do backend. Guias de uso para a equipe: `deploy/docs/ADMIN.md` §16, no repositório do backend.
+
+### PDV, preços e telas da equipe
+- **Corrigido:** abrir ou recarregar a loja já logado não gera mais o erro 418 do React nem redesenha a página inteira.
+- **Corrigido:** o CEP já informado volta preenchido ao recarregar o checkout, a página do produto e o carrinho, também para quem não está logado.
+- **Novo:** modo claro no PDV, com botão no topo. A escolha fica guardada no aparelho; o padrão continua sendo o escuro.
+- **Corrigido:** o botão "Cancelar" das janelas do PDV ficava invisível no modo escuro; a sombra das janelas do turno não cobria o topo da tela.
+- **Alterado:** os preços se chamam "Preço de Capa" e "Preço Promocional" em todas as telas, no relatório impresso e no CSV do evento. No PDV, os selos "Promo Site" e "Promo Evento" viraram "Preço Promocional" e "Preço Evento".
+- **Corrigido:** quando a API falha, as telas da equipe mostram o erro em vez de dados inventados: importação de planilha ("147 de 150 importados"), usuários, categorias/autores/editoras, filial ativa e painel inicial.
+- **Corrigido:** o resultado da importação mostra o total de linhas e o motivo de cada linha recusada (antes ficavam em branco).
+- **Corrigido:** Pedidos, Fiscal e Auditoria avisam quando parte dos dados não carregou, em vez de mostrar zeros. No Fiscal, sem a lista de notas, os pedidos pendentes ficam ocultos para evitar emissão em dobro.
+- **Corrigido:** não dá mais para criar usuário quando as filiais não carregaram (ele nasceria com acesso a todas).
+- **Corrigido:** o cupom do PDV gerado no navegador traz o CNPJ da filial, ou nenhum, em vez de 00.000.000/0001-00.
+- **Corrigido:** ao salvar um kit, a tela avisa se as imagens dos livros não foram ligadas a ele.
+
+### Central de Promoções
+- Nova tela **Central de Promoções** no menu do Admin.
+- PDV recalcula o preço promocional pela data, mesmo sem internet ou aberto na virada do dia.
+- "Vistos recentemente" não mostra preço promocional guardado em outro dia.
+- Minha Conta mostra o Preço Promocional dos e-books em promoção.
+
+### Pagamentos
+- O cartão é digitado no nosso checkout e enviado direto ao Pagar.me; a nossa API só recebe o token.
+- Avisos de modo simulado e de teste no checkout e em Admin > Pagamentos; botão "Remover chave".
+- Cancelar um pedido pago estorna o valor; há a opção "Já devolvi o dinheiro de outra forma".
+
+### Venda a prazo, tipos de pedido e doações
+- Orçamento com endereço de entrega, tipo (a prazo ou consignada), aviso da trava, liberação com motivo e envio do espelho.
+- Página do comprador (`/orcamento`) para aprovar ou recusar, sem login.
+- Pedidos mostra o tipo, imprime a etiqueta de endereço e reenvia o boleto.
+- Solicitação de doação e download gratuito na loja; tela Doações no painel.
+
+### Conferência diária dos eventos
+- Aba "Conferência Diária" em Feiras & Stands e no PDV do evento, com impressão e CSV.
+
+---
+
 ## [Não lançado] - 2026-12-22
 
 ### Corrigido

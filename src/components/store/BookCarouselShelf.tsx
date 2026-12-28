@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { BookOpen, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { formatCurrencyBRL } from '@/lib/utils/formatters';
+import { distributionLabel } from '@/lib/utils/catalogHelpers';
 import type { Product } from '@/types/catalog';
 
 export interface CarouselBookItem {
@@ -16,6 +17,8 @@ export interface CarouselBookItem {
   promotionalPrice?: number;
   isEbook?: boolean;
   bindingType?: string;
+  /** "Para doação" ou "Download gratuito", no lugar do preço */
+  offerLabel?: string | null;
 }
 
 interface BookCarouselShelfProps {
@@ -50,6 +53,7 @@ export function mapProductToCarouselItem(book: Product): CarouselBookItem {
     promotionalPrice: primarySku?.promotionalPrice,
     isEbook: Boolean(primarySku?.isEbook || primarySku?.ebookMetadata),
     bindingType: primarySku?.bindingType,
+    offerLabel: distributionLabel(primarySku),
   };
 }
 
@@ -244,7 +248,7 @@ export function BookCarouselShelf({
                   </div>
 
                   <div className="pt-1 border-t border-border/60 space-y-0.5">
-                    {hasPromo ? (
+                    {hasPromo && !item.offerLabel ? (
                       <>
                         <div className="flex items-baseline gap-1.5 flex-wrap">
                           {discountPct > 0 && (
@@ -257,12 +261,12 @@ export function BookCarouselShelf({
                           </span>
                         </div>
                         <div className="text-[11px] text-muted-foreground line-through">
-                          {formatCurrencyBRL(item.price)}
+                          Preço de Capa: {formatCurrencyBRL(item.price)}
                         </div>
                       </>
                     ) : (
                       <span className="text-sm sm:text-base font-extrabold text-foreground">
-                        {effectivePrice > 0 ? formatCurrencyBRL(effectivePrice) : 'Gratuito'}
+                        {item.offerLabel || (effectivePrice > 0 ? formatCurrencyBRL(effectivePrice) : 'Gratuito')}
                       </span>
                     )}
                   </div>

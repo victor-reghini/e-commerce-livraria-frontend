@@ -143,3 +143,9 @@ Cada venda offline recebe no cliente um identificador imutável `client_uuid` (U
 | `ATTENDANT` | Operador do PDV: abertura/fechamento de caixa, sangrias e vendas | `/pdv` |
 | `CUSTOMER` | Cliente final da loja: pedidos, rastreio e download de e-books | `/store` |
 
+## 8. Convenções (28/12/2026)
+- **Estado guardado no aparelho e hidratação:** o estado inicial de uma store do Zustand tem de ser igual no servidor e no navegador, porque o React o usa ao assumir o HTML pronto. Nada de ler `localStorage` no estado inicial: use o `merge` do `persist` (exemplo: `authStore`). `useState(valorDaStore)` não recebe o valor guardado ao recarregar a página; complete com um `useEffect`.
+- **Tema do PDV** (`src/lib/utils/pdvTheme.ts`): classe `.dark` no `<html>`, só em `/pdv`. Um script curto no `<head>` a aplica antes de a página ser desenhada; o layout do PDV cuida da navegação interna e a retira ao sair. Nas telas do PDV, toda cor nova precisa do par claro + `dark:`.
+- **Preço em vigor:** a API devolve em `promotionalPrice` só o que vale hoje. O PDV sem internet recalcula pela data em `src/lib/utils/promotion.ts`, cópia da regra de `Promotion.java` do backend: se mudar uma, mude a outra.
+- **Cartão:** o número nunca passa pela nossa API. O navegador troca os dados por um token no Pagar.me, com a chave pública da loja.
+- **Falha da API nunca vira dado inventado:** mostre o erro. Nada de listas ou totais de exemplo como reserva.

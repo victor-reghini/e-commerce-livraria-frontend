@@ -3,6 +3,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useAuthStore } from '@/lib/stores/authStore';
+import { useTenantStore } from '@/lib/stores/tenantStore';
+import { EmailResultDialog } from '@/components/orders/EmailResultDialog';
+import { printAddressLabel } from '@/lib/utils/addressLabel';
 import { canOperateBranch } from '@/lib/utils/branches';
 import { ecommerceApi } from '@/lib/api/ecommerce';
 import { budgetsApi } from '@/lib/api/budgets';
@@ -10,13 +13,14 @@ import { fairEventsApi } from '@/lib/api/events';
 import { posApi } from '@/lib/api/pos';
 import { authApi } from '@/lib/api/auth';
 import { fiscalApi } from '@/lib/api/fiscal';
-import { formatCurrencyBRL, formatDate } from '@/lib/utils/formatters';
-import type { CorporateBudget, Order, OrderPayment } from '@/types/ecommerce';
+import { datePlusDays, formatCurrencyBRL, formatDate } from '@/lib/utils/formatters';
+import type { CorporateBudget, EmailResult, Order, OrderPayment } from '@/types/ecommerce';
 import type { FairEventDetail } from '@/types/events';
 import type { PosSale } from '@/types/pos';
 import type { FiscalInvoice } from '@/types/fiscal';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
+import { apiErrorStatus } from '@/lib/utils/apiError';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -35,8 +39,10 @@ import {
   Eye,
   FileSpreadsheet,
   Globe,
+  Mail,
   Package,
   Plus,
+  Printer,
   Receipt,
   RefreshCw,
   Search,
@@ -288,12 +294,6 @@ function resolveOrderShippingState(order: Order): ShippingLifecycleStatus {
   }
 }
 
-function computeDatePlusDays(days: number): string {
-  const d = new Date();
-  d.setDate(d.getDate() + Math.max(1, days));
-  return d.toISOString().slice(0, 10);
-}
-
 export default function UnifiedOrdersAdminPage() {
   const [records, setRecords] = useState<UnifiedOrderRecord[]>([]);
   const [invoices, setInvoices] = useState<FiscalInvoice[]>([]);
@@ -320,6 +320,12 @@ export default function UnifiedOrdersAdminPage() {
   const [cancelTarget, setCancelTarget] = useState<Order | null>(null);
   const [cancelReason, setCancelReason] = useState('');
   const [cancelingSubmitting, setCancelingSubmitting] = useState(false);
+  const [cancelError, setCancelError] = useState<string | null>(null);
+  const [refundedOutside, setRefundedOutside] = useState(false);
+  useEffect(() => {
+    setCancelError(null);
+    setRefundedOutside(false);
+  }, [cancelTarget]);
 
   // Editable Boleto / Invoice modal
   const [boletoModal, setBoletoModal] = useState<
@@ -328,22 +334,34 @@ export default function UnifiedOrdersAdminPage() {
     | null
   >(null);
   const [boletoDueDays, setBoletoDueDays] = useState(30);
-  const [boletoDueDate, setBoletoDueDate] = useState(computeDatePlusDays(30));
+  const [boletoDueDate, setBoletoDueDate] = useState(datePlusDays(30));
   const [boletoSubmitting, setBoletoSubmitting] = useState(false);
+
+  const [emailResult, setEmailResult] = useState<EmailResult | null>(null);
+  const storeName = useTenantStore((s) => s.tenantInfo?.name) ?? '';
 
   // Busy actions
   const [busyUid, setBusyUid] = useState<string | null>(null);
   const [emittingNfeOrderId, setEmittingNfeOrderId] = useState<string | null>(null);
 
+  const [loadError, setLoadError] = useState<string | null>(null);
+
   const loadAll = useCallback(async () => {
     setIsLoading(true);
+    const failed = new Set<string>();
+    const orElse = <T, F>(label: string, request: Promise<T>, empty: F): Promise<T | F> =>
+      request.catch((err: unknown) => {
+        // 403: a pessoa não tem acesso a essa parte; não é falha
+        if (apiErrorStatus(err) !== 403) failed.add(label);
+        return empty;
+      });
     try {
       const [orderList, budgetList, eventSummaries, companyList, invoiceList] = await Promise.all([
-        ecommerceApi.listOrders(0, 200).catch(() => [] as Order[]),
-        budgetsApi.listBudgets(0, 100).catch(() => [] as CorporateBudget[]),
-        fairEventsApi.listEvents().catch(() => []),
-        authApi.getCompanies().catch(() => []),
-        fiscalApi.listInvoices(0, 100).catch(() => [] as FiscalInvoice[]),
+        orElse('pedidos da loja', ecommerceApi.listOrders(0, 200), [] as Order[]),
+        orElse('orçamentos', budgetsApi.listBudgets(0, 100), [] as CorporateBudget[]),
+        orElse('vendas dos eventos', fairEventsApi.listEvents(), []),
+        orElse('vendas do balcão', authApi.getCompanies(), []),
+        orElse('notas fiscais', fiscalApi.listInvoices(0, 100), [] as FiscalInvoice[]),
       ]);
 
       const safeOrders = Array.isArray(orderList) ? orderList : [];
@@ -354,7 +372,7 @@ export default function UnifiedOrdersAdminPage() {
 
       // Load event details in parallel to collect all fair event sales
       const eventDetails = await Promise.all(
-        safeEvents.map((ev) => fairEventsApi.getEventDetail(ev.id).catch(() => null))
+        safeEvents.map((ev) => orElse('vendas dos eventos', fairEventsApi.getEventDetail(ev.id), null))
       );
 
       const eventCompanyIds = new Set<string>(safeEvents.map((e) => e.companyId));
@@ -398,8 +416,12 @@ export default function UnifiedOrdersAdminPage() {
           dueDate: payState.dueDate,
           trackingCode: order.trackingCode,
           sourceLabel: isCommercialRep
-            ? 'Fluxo B2B / Representante Comercial'
-            : order.shippingService || 'Loja Virtual',
+            ? order.orderType === 'CONSIGNADA'
+              ? 'Venda consignada'
+              : 'Venda a prazo'
+            : order.orderType === 'DOACAO'
+              ? 'Doação'
+              : order.shippingService || 'Loja Virtual',
           itemsSummary: (order.items || []).map((it) => ({
             title: it.productTitle,
             skuCode: it.skuCode,
@@ -439,7 +461,7 @@ export default function UnifiedOrdersAdminPage() {
           paymentStatus: payStatus,
           paymentMethodLabel: `A prazo (${b.paymentTermsDays || 30}d)`,
           dueDate: b.dueDate,
-          sourceLabel: 'Orçamento Representante Comercial',
+          sourceLabel: b.saleType === 'CONSIGNADA' ? 'Orçamento de venda consignada' : 'Orçamento de venda a prazo',
           itemsSummary: (b.items || []).map((it) => ({
             title: it.productTitle,
             skuCode: it.skuCode,
@@ -489,7 +511,11 @@ export default function UnifiedOrdersAdminPage() {
       );
       const posLists = await Promise.all(
         storeCompanies.map((comp) =>
-          posApi.listSales({ companyId: comp.id, page: 0, size: 100 }).catch(() => [] as PosSale[])
+          orElse(
+            'vendas do balcão',
+            posApi.listSales({ companyId: comp.id, page: 0, size: 100 }),
+            [] as PosSale[]
+          )
         )
       );
       for (let i = 0; i < storeCompanies.length; i += 1) {
@@ -528,6 +554,11 @@ export default function UnifiedOrdersAdminPage() {
       );
       setRecords(unified);
     } finally {
+      setLoadError(
+        failed.size > 0
+          ? `Não foi possível carregar: ${[...failed].join(', ')}. A lista e os totais abaixo estão incompletos.`
+          : null
+      );
       setIsLoading(false);
     }
   }, []);
@@ -617,7 +648,7 @@ export default function UnifiedOrdersAdminPage() {
 
   const openBoletoForBudget = (b: CorporateBudget) => {
     const days = b.paymentTermsDays && b.paymentTermsDays > 0 ? b.paymentTermsDays : 30;
-    const due = b.dueDate && b.dueDate.length >= 10 ? b.dueDate.slice(0, 10) : computeDatePlusDays(days);
+    const due = b.dueDate && b.dueDate.length >= 10 ? b.dueDate.slice(0, 10) : datePlusDays(days);
     setBoletoDueDays(days);
     setBoletoDueDate(due);
     setBoletoModal({ mode: 'INVOICE_BUDGET', budget: b });
@@ -627,7 +658,7 @@ export default function UnifiedOrdersAdminPage() {
     const currentDue = order.payments?.[0]?.boletoDueDate;
     setBoletoDueDays(30);
     setBoletoDueDate(
-      currentDue && currentDue.length >= 10 ? currentDue.slice(0, 10) : computeDatePlusDays(30)
+      currentDue && currentDue.length >= 10 ? currentDue.slice(0, 10) : datePlusDays(30)
     );
     setBoletoModal({ mode: 'ORDER_BOLETO', order });
   };
@@ -742,6 +773,7 @@ export default function UnifiedOrdersAdminPage() {
       setShipTarget(null);
       setTrackingCode('');
       setTrackingUrl('');
+      if (updated.boletoEmail) setEmailResult(updated.boletoEmail);
       setFeedback({
         type: 'success',
         text: `Pedido ${updated.orderNumber} despachado com rastreio ${updated.trackingCode}.`,
@@ -754,6 +786,21 @@ export default function UnifiedOrdersAdminPage() {
       setFeedback({ type: 'error', text: msg });
     } finally {
       setShippingSubmitting(false);
+    }
+  };
+
+  const handleSendBoletoEmail = async (order: Order, uid: string) => {
+    setBusyUid(uid);
+    setFeedback(null);
+    try {
+      setEmailResult(await ecommerceApi.sendBoletoEmail(order.id));
+    } catch (err: unknown) {
+      const msg =
+        (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
+        'Não foi possível preparar o e-mail do boleto.';
+      setFeedback({ type: 'error', text: msg });
+    } finally {
+      setBusyUid(null);
     }
   };
 
@@ -782,20 +829,32 @@ export default function UnifiedOrdersAdminPage() {
     if (!cancelTarget || !cancelReason.trim()) return;
     setCancelingSubmitting(true);
     setFeedback(null);
+    setCancelError(null);
     try {
-      await ecommerceApi.cancelOrder(cancelTarget.id, cancelReason.trim());
+      const canceled = await ecommerceApi.cancelOrder(
+        cancelTarget.id,
+        cancelReason.trim(),
+        refundedOutside
+      );
+      const refunded = canceled.payments.some((p) => p.status === 'ESTORNADO');
+      const stillPaid = canceled.payments.some((p) => p.status === 'PAGO');
       setCancelTarget(null);
       setCancelReason('');
       setFeedback({
         type: 'success',
-        text: `Pedido ${cancelTarget.orderNumber} cancelado e estoque estornado.`,
+        text:
+          `Pedido ${cancelTarget.orderNumber} cancelado e estoque devolvido.` +
+          (refunded ? ' O valor foi estornado pelo Pagar.me.' : '') +
+          (stillPaid && !refundedOutside
+            ? ' O estorno não foi concluído automaticamente: confira no painel do Pagar.me se é preciso devolver o valor.'
+            : ''),
       });
       await loadAll();
     } catch (err: unknown) {
       const msg =
         (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
         'Erro ao cancelar pedido.';
-      setFeedback({ type: 'error', text: msg });
+      setCancelError(msg);
     } finally {
       setCancelingSubmitting(false);
     }
@@ -859,6 +918,12 @@ export default function UnifiedOrdersAdminPage() {
           </Button>
         </div>
       </div>
+
+      {loadError && (
+        <p role="alert" className="p-3 rounded-lg border border-destructive/30 bg-destructive/10 text-xs text-destructive">
+          {loadError}
+        </p>
+      )}
 
       {feedback && (
         <div
@@ -1246,6 +1311,7 @@ export default function UnifiedOrdersAdminPage() {
       </Card>
 
       {/* Unified Detail Modal */}
+      {emailResult && <EmailResultDialog result={emailResult} onClose={() => setEmailResult(null)} />}
       {detailRecord && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-card border border-border rounded-xl shadow-2xl w-full max-w-2xl max-h-[88vh] flex flex-col overflow-hidden">
@@ -1285,9 +1351,20 @@ export default function UnifiedOrdersAdminPage() {
                     </div>
                   )}
                   {detailRecord.orderRef?.shippingAddressFormatted && (
-                    <p className="text-[11px] text-muted-foreground">
-                      {detailRecord.orderRef.shippingAddressFormatted}
-                    </p>
+                    <>
+                      <p className="text-[11px] text-muted-foreground">
+                        {detailRecord.orderRef.shippingAddressFormatted}
+                      </p>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-7 text-[11px]"
+                        onClick={() => printAddressLabel(detailRecord.orderRef!, storeName)}
+                      >
+                        <Printer className="w-3 h-3 mr-1" />
+                        Imprimir etiqueta de endereço
+                      </Button>
+                    </>
                   )}
                 </div>
 
@@ -1318,6 +1395,20 @@ export default function UnifiedOrdersAdminPage() {
                           <Barcode className="w-3 h-3 mr-1" />
                           Editar Vencimento / Reemitir Boleto
                         </Button>
+                        {detailRecord.orderRef.payments?.some(
+                          (p) => p.paymentMethod === 'FATURAMENTO_A_PRAZO' && p.status === 'PENDENTE'
+                        ) && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-7 text-[11px]"
+                            isLoading={busyUid === detailRecord.uid}
+                            onClick={() => handleSendBoletoEmail(detailRecord.orderRef!, detailRecord.uid)}
+                          >
+                            <Mail className="w-3 h-3 mr-1" />
+                            Enviar boleto por e-mail
+                          </Button>
+                        )}
                         <Button
                           size="sm"
                           className="h-7 text-[11px]"
@@ -1545,7 +1636,7 @@ export default function UnifiedOrdersAdminPage() {
                     className="h-7 text-xs"
                     onClick={() => {
                       setBoletoDueDays(d);
-                      setBoletoDueDate(computeDatePlusDays(d));
+                      setBoletoDueDate(datePlusDays(d));
                     }}
                   >
                     {d} dias
@@ -1565,7 +1656,7 @@ export default function UnifiedOrdersAdminPage() {
                   onChange={(e) => {
                     const days = Math.max(1, parseInt(e.target.value, 10) || 1);
                     setBoletoDueDays(days);
-                    setBoletoDueDate(computeDatePlusDays(days));
+                    setBoletoDueDate(datePlusDays(days));
                   }}
                   className="h-9 text-xs"
                 />
@@ -1675,7 +1766,7 @@ export default function UnifiedOrdersAdminPage() {
                   Cancelar Pedido {cancelTarget.orderNumber}
                 </h2>
                 <p className="text-xs text-muted-foreground mt-0.5">
-                  O estoque reservado será devolvido automaticamente.
+                  O estoque volta automaticamente. O que foi pago pelo Pagar.me é estornado ao cliente.
                 </p>
               </div>
               <button
@@ -1701,6 +1792,23 @@ export default function UnifiedOrdersAdminPage() {
                 className="w-full rounded-md border border-input bg-background px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-ring"
               />
             </div>
+
+            {cancelTarget.payments?.some((p) => p.status === 'PAGO') && (
+              <label className="flex items-start gap-2 text-xs">
+                <input
+                  type="checkbox"
+                  className="mt-0.5"
+                  checked={refundedOutside}
+                  onChange={(e) => setRefundedOutside(e.target.checked)}
+                />
+                Já devolvi o dinheiro de outra forma (não estornar no Pagar.me)
+              </label>
+            )}
+            {cancelError && (
+              <p role="alert" className="text-xs text-destructive">
+                {cancelError}
+              </p>
+            )}
 
             <div className="flex justify-end gap-2 pt-2">
               <Button
