@@ -179,6 +179,32 @@ export interface CorporateBudget {
   items: BudgetItem[];
   createdAt: string;
   approvedAt?: string | null;
+  companyId?: string | null;
+  shippingAddressFormatted?: string | null;
+  mirrorSentAt?: string | null;
+  lockReleaseReason?: string | null;
+  lockReleasedAt?: string | null;
+}
+
+/** Situação do CPF/CNPJ na trava de inadimplência */
+export interface CreditStatus {
+  blocked: boolean;
+  openAmount: number;
+  openInvoices: Array<{
+    orderId: string;
+    orderNumber: string;
+    amount: number;
+    dueDate?: string | null;
+    overdue: boolean;
+  }>;
+}
+
+export interface EmailResult {
+  sent: boolean;
+  to: string;
+  message: string;
+  subject: string;
+  body: string;
 }
 
 export interface CreateBudgetRequest {
@@ -200,4 +226,6 @@ export interface CreateBudgetRequest {
     discount?: number;
   }>;
   notes?: string;
+  companyId?: string;
+  shippingAddress: ShippingAddress;
 }

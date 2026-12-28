@@ -33,6 +33,18 @@ export function formatCNPJ(value: string): string {
     .replace(/(\d{4})(\d)/, '$1-$2');
 }
 
+/** CPF ou CNPJ, conforme a quantidade de dígitos */
+export function formatDocument(value: string): string {
+  return value.replace(/\D/g, '').length > 11 ? formatCNPJ(value) : formatCPF(value);
+}
+
+/** Data local daqui a `days` dias, no formato AAAA-MM-DD */
+export function datePlusDays(days: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + Math.max(1, days));
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 /**
  * Format CEP: 00000-000
  */
@@ -46,7 +58,10 @@ export function formatCEP(value: string): string {
  */
 export function formatDate(dateString: string | Date, includeTime = false): string {
   if (!dateString) return '';
-  const date = typeof dateString === 'string' ? new Date(dateString) : dateString;
+  // Data sem hora ("2026-12-31") é do calendário local; o Date a leria em UTC e mostraria o dia anterior no Brasil
+  const isDateOnly = typeof dateString === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dateString);
+  const date =
+    typeof dateString === 'string' ? new Date(isDateOnly ? `${dateString}T00:00:00` : dateString) : dateString;
   if (isNaN(date.getTime())) return '';
   return new Intl.DateTimeFormat('pt-BR', {
     day: '2-digit',

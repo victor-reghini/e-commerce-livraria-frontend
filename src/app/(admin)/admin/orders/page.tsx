@@ -10,7 +10,7 @@ import { fairEventsApi } from '@/lib/api/events';
 import { posApi } from '@/lib/api/pos';
 import { authApi } from '@/lib/api/auth';
 import { fiscalApi } from '@/lib/api/fiscal';
-import { formatCurrencyBRL, formatDate } from '@/lib/utils/formatters';
+import { datePlusDays, formatCurrencyBRL, formatDate } from '@/lib/utils/formatters';
 import type { CorporateBudget, Order, OrderPayment } from '@/types/ecommerce';
 import type { FairEventDetail } from '@/types/events';
 import type { PosSale } from '@/types/pos';
@@ -288,12 +288,6 @@ function resolveOrderShippingState(order: Order): ShippingLifecycleStatus {
   }
 }
 
-function computeDatePlusDays(days: number): string {
-  const d = new Date();
-  d.setDate(d.getDate() + Math.max(1, days));
-  return d.toISOString().slice(0, 10);
-}
-
 export default function UnifiedOrdersAdminPage() {
   const [records, setRecords] = useState<UnifiedOrderRecord[]>([]);
   const [invoices, setInvoices] = useState<FiscalInvoice[]>([]);
@@ -328,7 +322,7 @@ export default function UnifiedOrdersAdminPage() {
     | null
   >(null);
   const [boletoDueDays, setBoletoDueDays] = useState(30);
-  const [boletoDueDate, setBoletoDueDate] = useState(computeDatePlusDays(30));
+  const [boletoDueDate, setBoletoDueDate] = useState(datePlusDays(30));
   const [boletoSubmitting, setBoletoSubmitting] = useState(false);
 
   // Busy actions
@@ -617,7 +611,7 @@ export default function UnifiedOrdersAdminPage() {
 
   const openBoletoForBudget = (b: CorporateBudget) => {
     const days = b.paymentTermsDays && b.paymentTermsDays > 0 ? b.paymentTermsDays : 30;
-    const due = b.dueDate && b.dueDate.length >= 10 ? b.dueDate.slice(0, 10) : computeDatePlusDays(days);
+    const due = b.dueDate && b.dueDate.length >= 10 ? b.dueDate.slice(0, 10) : datePlusDays(days);
     setBoletoDueDays(days);
     setBoletoDueDate(due);
     setBoletoModal({ mode: 'INVOICE_BUDGET', budget: b });
@@ -627,7 +621,7 @@ export default function UnifiedOrdersAdminPage() {
     const currentDue = order.payments?.[0]?.boletoDueDate;
     setBoletoDueDays(30);
     setBoletoDueDate(
-      currentDue && currentDue.length >= 10 ? currentDue.slice(0, 10) : computeDatePlusDays(30)
+      currentDue && currentDue.length >= 10 ? currentDue.slice(0, 10) : datePlusDays(30)
     );
     setBoletoModal({ mode: 'ORDER_BOLETO', order });
   };
@@ -1545,7 +1539,7 @@ export default function UnifiedOrdersAdminPage() {
                     className="h-7 text-xs"
                     onClick={() => {
                       setBoletoDueDays(d);
-                      setBoletoDueDate(computeDatePlusDays(d));
+                      setBoletoDueDate(datePlusDays(d));
                     }}
                   >
                     {d} dias
@@ -1565,7 +1559,7 @@ export default function UnifiedOrdersAdminPage() {
                   onChange={(e) => {
                     const days = Math.max(1, parseInt(e.target.value, 10) || 1);
                     setBoletoDueDays(days);
-                    setBoletoDueDate(computeDatePlusDays(days));
+                    setBoletoDueDate(datePlusDays(days));
                   }}
                   className="h-9 text-xs"
                 />

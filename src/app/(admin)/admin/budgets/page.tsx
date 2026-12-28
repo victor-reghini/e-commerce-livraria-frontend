@@ -4,9 +4,13 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { budgetsApi } from '@/lib/api/budgets';
 import { catalogApi } from '@/lib/api/catalog';
 import { useAuthStore } from '@/lib/stores/authStore';
-import { formatCNPJ, formatCurrencyBRL, formatDate } from '@/lib/utils/formatters';
+import { datePlusDays, formatCEP, formatCurrencyBRL, formatDate, formatDocument } from '@/lib/utils/formatters';
 import type { Product } from '@/types/catalog';
-import type { BudgetStatus, CorporateBudget } from '@/types/ecommerce';
+import type { BudgetStatus, CorporateBudget, CreditStatus, EmailResult } from '@/types/ecommerce';
+import type { Branch } from '@/types/auth';
+import { authApi } from '@/lib/api/auth';
+import { canOperateBranch } from '@/lib/utils/branches';
+import { EmailResultDialog } from '@/components/orders/EmailResultDialog';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -20,6 +24,8 @@ import {
   Plus,
   Search,
   Send,
+  Mail,
+  Unlock,
   CheckCircle2,
   XCircle,
   Receipt,
@@ -46,6 +52,58 @@ const STATUS_FILTERS: Array<{ value: 'ALL' | BudgetStatus; label: string }> = [
   { value: 'FATURADO', label: 'Faturado' },
   { value: 'REJEITADO', label: 'Rejeitado' },
 ];
+
+const STATUS_LABELS = Object.fromEntries(
+  STATUS_FILTERS.map((s) => [s.value, s.label])
+) as Record<BudgetStatus, string>;
+STATUS_LABELS.CANCELADO = 'Cancelado';
+
+const EMPTY_FORM = {
+  corporateName: '',
+  tradeName: '',
+  cnpj: '',
+  stateRegistration: '',
+  contactName: '',
+  contactEmail: '',
+  contactPhone: '',
+  paymentTermsDays: 30,
+  discount: 0,
+  shippingAmount: 0,
+  notes: '',
+  companyId: '',
+  street: '',
+  number: '',
+  complement: '',
+  neighborhood: '',
+  city: '',
+  state: '',
+  zipCode: '',
+};
+
+/** Aviso da trava de inadimplência com os boletos que faltam quitar */
+function CreditLockNotice({ credit }: { credit: CreditStatus }) {
+  if (!credit.blocked) return null;
+  return (
+    <div
+      role="alert"
+      className="p-3 rounded-lg bg-destructive/10 border border-destructive/40 text-destructive text-xs space-y-1"
+    >
+      <div className="font-semibold flex items-center gap-1.5">
+        <AlertTriangle className="w-4 h-4 shrink-0" />
+        Trava de inadimplência: {formatCurrencyBRL(credit.openAmount)} em aberto
+      </div>
+      <p>O orçamento pode ser feito, mas só vira pedido depois da quitação ou de uma liberação excepcional.</p>
+      <ul className="list-disc pl-5">
+        {credit.openInvoices.map((i) => (
+          <li key={i.orderId}>
+            {i.orderNumber}: {formatCurrencyBRL(i.amount)}
+            {i.dueDate && `, ${i.overdue ? 'venceu' : 'vence'} em ${formatDate(i.dueDate)}`}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
 
 function extractErr(err: unknown, fallback: string): { status?: number; message: string } {
   if (err && typeof err === 'object' && 'response' in err) {
@@ -76,19 +134,9 @@ export default function BudgetsAdminPage() {
   // Create Modal
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
-  const [form, setForm] = useState({
-    corporateName: '',
-    tradeName: '',
-    cnpj: '',
-    stateRegistration: '',
-    contactName: '',
-    contactEmail: '',
-    contactPhone: '',
-    paymentTermsDays: 30,
-    discount: 0,
-    shippingAmount: 0,
-    notes: '',
-  });
+  const [form, setForm] = useState(EMPTY_FORM);
+  const [branches, setBranches] = useState<Branch[]>([]);
+  const [formCredit, setFormCredit] = useState<CreditStatus | null>(null);
   const [draftItems, setDraftItems] = useState<DraftBudgetItem[]>([]);
   const [itemSearch, setItemSearch] = useState('');
   const [selectedSkuId, setSelectedSkuId] = useState('');
@@ -103,6 +151,11 @@ export default function BudgetsAdminPage() {
   const [invoiceDueDays, setInvoiceDueDays] = useState(30);
   const [invoiceDueDate, setInvoiceDueDate] = useState('');
   const [invoicing, setInvoicing] = useState(false);
+  const [viewingCredit, setViewingCredit] = useState<CreditStatus | null>(null);
+  const [releaseReason, setReleaseReason] = useState('');
+  const [releasing, setReleasing] = useState(false);
+  const [emailResult, setEmailResult] = useState<EmailResult | null>(null);
+  const [sendingId, setSendingId] = useState<string | null>(null);
 
   const loadData = async () => {
     setIsLoading(true);
@@ -123,6 +176,79 @@ export default function BudgetsAdminPage() {
   useEffect(() => {
     loadData();
   }, []);
+
+  useEffect(() => {
+    authApi
+      .getCompanies()
+      .then((list) => setBranches(list.filter((c) => c.active !== false && canOperateBranch(user, c.id))))
+      .catch(() => setBranches([]));
+  }, [user]);
+
+  // Situação do cliente assim que o CPF/CNPJ fica completo
+  const documentDigits = form.cnpj.replace(/\D/g, '');
+  useEffect(() => {
+    if (!isCreateOpen || (documentDigits.length !== 11 && documentDigits.length !== 14)) {
+      setFormCredit(null);
+      return;
+    }
+    let current = true;
+    budgetsApi
+      .creditStatus(documentDigits)
+      .then((c) => current && setFormCredit(c))
+      .catch(() => current && setFormCredit(null));
+    return () => {
+      current = false;
+    };
+  }, [documentDigits, isCreateOpen]);
+
+  const viewingDocument =
+    viewingBudget && ['RASCUNHO', 'AGUARDANDO_APROVACAO', 'APROVADO'].includes(viewingBudget.status)
+      ? viewingBudget.cnpj
+      : null;
+  useEffect(() => {
+    setViewingCredit(null);
+    setReleaseReason('');
+    if (!viewingDocument) return;
+    let current = true;
+    budgetsApi
+      .creditStatus(viewingDocument)
+      .then((c) => current && setViewingCredit(c))
+      .catch(() => {});
+    return () => {
+      current = false;
+    };
+  }, [viewingDocument]);
+
+  const handleReleaseLock = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!viewingBudget || !releaseReason.trim()) return;
+    setReleasing(true);
+    setActionError(null);
+    try {
+      const updated = await budgetsApi.releaseLock(viewingBudget.id, releaseReason.trim());
+      setViewingBudget(updated);
+      setDefaultLockAlert(null);
+      setActionSuccess(`Orçamento ${updated.budgetNumber} liberado da trava de inadimplência.`);
+      await loadData();
+    } catch (err) {
+      setActionError(extractErr(err, 'Não foi possível liberar o orçamento.').message);
+    } finally {
+      setReleasing(false);
+    }
+  };
+
+  const handleSendMirror = async (b: CorporateBudget) => {
+    setSendingId(b.id);
+    setActionError(null);
+    try {
+      setEmailResult(await budgetsApi.sendMirror(b.id));
+      await loadData();
+    } catch (err) {
+      setActionError(extractErr(err, 'Não foi possível preparar o espelho do orçamento.').message);
+    } finally {
+      setSendingId(null);
+    }
+  };
 
   const allSkus = useMemo(() => {
     return products.flatMap((p) =>
@@ -182,19 +308,8 @@ export default function BudgetsAdminPage() {
   }, [budgets]);
 
   const handleOpenCreate = () => {
-    setForm({
-      corporateName: '',
-      tradeName: '',
-      cnpj: '',
-      stateRegistration: '',
-      contactName: '',
-      contactEmail: '',
-      contactPhone: '',
-      paymentTermsDays: 30,
-      discount: 0,
-      shippingAmount: 0,
-      notes: '',
-    });
+    setForm({ ...EMPTY_FORM, companyId: (branches.find((b) => b.headquarters) ?? branches[0])?.id ?? '' });
+    setFormCredit(null);
     setDraftItems([]);
     setItemSearch('');
     const first = allSkus[0];
@@ -235,7 +350,6 @@ export default function BudgetsAdminPage() {
     setActionError(null);
     try {
       await budgetsApi.createBudget({
-        customerId: user?.id,
         corporateName: form.corporateName.trim(),
         tradeName: form.tradeName.trim() || undefined,
         cnpj: form.cnpj.replace(/\D/g, ''),
@@ -253,6 +367,16 @@ export default function BudgetsAdminPage() {
           discount: 0,
         })),
         notes: form.notes.trim() || undefined,
+        companyId: form.companyId || undefined,
+        shippingAddress: {
+          street: form.street.trim(),
+          number: form.number.trim(),
+          complement: form.complement.trim() || undefined,
+          neighborhood: form.neighborhood.trim(),
+          city: form.city.trim(),
+          state: form.state.trim(),
+          zipCode: form.zipCode,
+        },
       });
       setIsCreateOpen(false);
       setActionSuccess('Orçamento B2B criado com sucesso!');
@@ -286,12 +410,7 @@ export default function BudgetsAdminPage() {
       await loadData();
     } catch (err) {
       const parsed = extractErr(err, 'Não foi possível aprovar o orçamento.');
-      const looksLikeDefaultLock =
-        parsed.status === 422 ||
-        parsed.message.toLowerCase().includes('inadimpl') ||
-        parsed.message.toLowerCase().includes('vencid') ||
-        parsed.message.toLowerCase().includes('bloque');
-      if (looksLikeDefaultLock) {
+      if (parsed.message.toLowerCase().includes('inadimpl')) {
         setDefaultLockAlert({
           budgetNumber: b.budgetNumber,
           cnpj: b.cnpj,
@@ -318,18 +437,12 @@ export default function BudgetsAdminPage() {
     }
   };
 
-  const computeDatePlusDays = (days: number): string => {
-    const d = new Date();
-    d.setDate(d.getDate() + Math.max(1, days));
-    return d.toISOString().slice(0, 10);
-  };
-
   const openInvoiceModal = (b: CorporateBudget) => {
     const initialDays = b.paymentTermsDays && b.paymentTermsDays > 0 ? b.paymentTermsDays : 30;
     const initialDate =
-      b.dueDate && b.dueDate.length >= 10
+      b.dueDate && b.dueDate.slice(0, 10) >= datePlusDays(1)
         ? b.dueDate.slice(0, 10)
-        : computeDatePlusDays(initialDays);
+        : datePlusDays(initialDays);
     setInvoiceTarget(b);
     setInvoiceDueDays(initialDays);
     setInvoiceDueDate(initialDate);
@@ -384,7 +497,7 @@ export default function BudgetsAdminPage() {
         </div>
       </div>
 
-      {/* Trava Visual de Inadimplência (HTTP 422 / Bloqueio) */}
+      {/* Trava de inadimplência */}
       {defaultLockAlert && (
         <div className="p-4 rounded-xl bg-destructive/10 border-2 border-destructive text-destructive space-y-1.5">
           <div className="flex items-center justify-between gap-2">
@@ -401,8 +514,8 @@ export default function BudgetsAdminPage() {
             </button>
           </div>
           <p className="text-xs">
-            <strong>{defaultLockAlert.corporateName}</strong> (CNPJ: {formatCNPJ(defaultLockAlert.cnpj)}):{' '}
-            {defaultLockAlert.message}
+            <strong>{defaultLockAlert.corporateName}</strong> ({formatDocument(defaultLockAlert.cnpj)}):{' '}
+            {defaultLockAlert.message} Abra os detalhes do orçamento para ver os boletos em aberto ou liberar.
           </p>
         </div>
       )}
@@ -515,7 +628,7 @@ export default function BudgetsAdminPage() {
                       <td className="px-5 py-3.5">
                         <div className="font-semibold text-foreground text-xs">{b.corporateName}</div>
                         <div className="text-[11px] text-muted-foreground font-mono">
-                          CNPJ: {formatCNPJ(b.cnpj)} • {b.contactName}
+                          {formatDocument(b.cnpj)} • {b.contactName}
                         </div>
                       </td>
                       <td className="px-5 py-3.5 text-xs">
@@ -540,8 +653,18 @@ export default function BudgetsAdminPage() {
                           }
                           className="text-[10px]"
                         >
-                          {b.status}
+                          {STATUS_LABELS[b.status]}
                         </Badge>
+                        {b.lockReleasedAt && (
+                          <div className="text-[10px] text-amber-700 dark:text-amber-300 mt-1">
+                            Liberado da trava
+                          </div>
+                        )}
+                        {b.mirrorSentAt && (
+                          <div className="text-[10px] text-muted-foreground mt-1">
+                            E-mail enviado em {formatDate(b.mirrorSentAt)}
+                          </div>
+                        )}
                       </td>
                       <td className="px-5 py-3.5 text-right">
                         <div className="flex items-center justify-end gap-1.5 flex-wrap">
@@ -554,6 +677,18 @@ export default function BudgetsAdminPage() {
                           >
                             <Eye className="w-3.5 h-3.5" />
                           </Button>
+                          {b.status !== 'FATURADO' && b.status !== 'REJEITADO' && b.status !== 'CANCELADO' && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="h-7 text-xs"
+                              isLoading={sendingId === b.id}
+                              onClick={() => handleSendMirror(b)}
+                            >
+                              <Mail className="w-3 h-3 mr-1" />
+                              Enviar espelho
+                            </Button>
+                          )}
                           {b.status === 'RASCUNHO' && (
                             <Button
                               size="sm"
@@ -640,15 +775,20 @@ export default function BudgetsAdminPage() {
                   />
                 </div>
                 <div className="space-y-1">
-                  <Label className="text-xs">CNPJ *</Label>
+                  <Label className="text-xs" htmlFor="budget-document">
+                    CNPJ ou CPF *
+                  </Label>
                   <Input
+                    id="budget-document"
                     required
                     value={form.cnpj}
-                    onChange={(e) => setForm({ ...form, cnpj: formatCNPJ(e.target.value) })}
+                    onChange={(e) => setForm({ ...form, cnpj: formatDocument(e.target.value) })}
                     placeholder="00.000.000/0000-00"
                   />
                 </div>
               </div>
+
+              {formCredit && <CreditLockNotice credit={formCredit} />}
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="space-y-1">
@@ -706,6 +846,117 @@ export default function BudgetsAdminPage() {
                   />
                 </div>
               </div>
+
+              <fieldset className="p-4 rounded-xl border border-border space-y-3">
+                <legend className="text-xs font-bold uppercase text-primary px-1">Entrega</legend>
+                <div className="grid grid-cols-1 sm:grid-cols-6 gap-3">
+                  <div className="sm:col-span-4 space-y-1">
+                    <Label className="text-xs" htmlFor="budget-street">
+                      Rua *
+                    </Label>
+                    <Input
+                      id="budget-street"
+                      required
+                      maxLength={255}
+                      value={form.street}
+                      onChange={(e) => setForm({ ...form, street: e.target.value })}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs" htmlFor="budget-number">
+                      Número *
+                    </Label>
+                    <Input
+                      id="budget-number"
+                      required
+                      maxLength={50}
+                      value={form.number}
+                      onChange={(e) => setForm({ ...form, number: e.target.value })}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs" htmlFor="budget-complement">
+                      Complemento
+                    </Label>
+                    <Input
+                      id="budget-complement"
+                      maxLength={255}
+                      value={form.complement}
+                      onChange={(e) => setForm({ ...form, complement: e.target.value })}
+                    />
+                  </div>
+                  <div className="sm:col-span-2 space-y-1">
+                    <Label className="text-xs" htmlFor="budget-neighborhood">
+                      Bairro *
+                    </Label>
+                    <Input
+                      id="budget-neighborhood"
+                      required
+                      maxLength={100}
+                      value={form.neighborhood}
+                      onChange={(e) => setForm({ ...form, neighborhood: e.target.value })}
+                    />
+                  </div>
+                  <div className="sm:col-span-2 space-y-1">
+                    <Label className="text-xs" htmlFor="budget-city">
+                      Cidade *
+                    </Label>
+                    <Input
+                      id="budget-city"
+                      required
+                      maxLength={100}
+                      value={form.city}
+                      onChange={(e) => setForm({ ...form, city: e.target.value })}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs" htmlFor="budget-state">
+                      UF *
+                    </Label>
+                    <Input
+                      id="budget-state"
+                      required
+                      pattern="[A-Za-z]{2}"
+                      title="Sigla do estado, com duas letras"
+                      maxLength={2}
+                      value={form.state}
+                      onChange={(e) => setForm({ ...form, state: e.target.value.toUpperCase() })}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs" htmlFor="budget-zip">
+                      CEP *
+                    </Label>
+                    <Input
+                      id="budget-zip"
+                      required
+                      pattern="\d{5}-\d{3}"
+                      title="CEP com 8 números"
+                      value={form.zipCode}
+                      onChange={(e) => setForm({ ...form, zipCode: formatCEP(e.target.value) })}
+                    />
+                  </div>
+                </div>
+                {branches.length > 1 && (
+                  <div className="space-y-1">
+                    <Label className="text-xs" htmlFor="budget-branch">
+                      Filial que envia (baixa o estoque dela)
+                    </Label>
+                    <select
+                      id="budget-branch"
+                      value={form.companyId}
+                      onChange={(e) => setForm({ ...form, companyId: e.target.value })}
+                      className="flex h-10 w-full rounded-md border border-input bg-card px-3 text-xs"
+                    >
+                      {branches.map((b) => (
+                        <option key={b.id} value={b.id}>
+                          {b.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+              </fieldset>
 
               {/* Itens do Orçamento */}
               <div className="p-4 rounded-xl border border-border bg-muted/20 space-y-3">
@@ -837,7 +1088,7 @@ export default function BudgetsAdminPage() {
               <div>
                 <h2 className="font-bold text-base font-mono">{viewingBudget.budgetNumber}</h2>
                 <p className="text-xs text-muted-foreground">
-                  {viewingBudget.corporateName} • CNPJ {formatCNPJ(viewingBudget.cnpj)}
+                  {viewingBudget.corporateName} • {formatDocument(viewingBudget.cnpj)}
                 </p>
               </div>
               <button type="button" onClick={() => setViewingBudget(null)}>
@@ -848,7 +1099,7 @@ export default function BudgetsAdminPage() {
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div>
                   <span className="text-muted-foreground block">Status</span>
-                  <Badge variant="secondary">{viewingBudget.status}</Badge>
+                  <Badge variant="secondary">{STATUS_LABELS[viewingBudget.status]}</Badge>
                 </div>
                 <div>
                   <span className="text-muted-foreground block">Prazo</span>
@@ -863,6 +1114,45 @@ export default function BudgetsAdminPage() {
                   <strong>{formatCurrencyBRL(viewingBudget.totalAmount)}</strong>
                 </div>
               </div>
+
+              {viewingBudget.shippingAddressFormatted && (
+                <div>
+                  <span className="text-muted-foreground block">Entrega</span>
+                  <strong>{viewingBudget.shippingAddressFormatted}</strong>
+                </div>
+              )}
+
+              {viewingBudget.lockReleasedAt ? (
+                <div className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-800 dark:text-amber-200">
+                  <strong>Liberado da trava em {formatDate(viewingBudget.lockReleasedAt)}:</strong>{' '}
+                  {viewingBudget.lockReleaseReason}
+                </div>
+              ) : (
+                viewingCredit?.blocked && (
+                  <>
+                    <CreditLockNotice credit={viewingCredit} />
+                    <form onSubmit={handleReleaseLock} className="flex flex-col sm:flex-row gap-2 sm:items-end">
+                      <div className="flex-1 space-y-1">
+                        <Label className="text-xs" htmlFor="release-reason">
+                          Liberação excepcional: motivo *
+                        </Label>
+                        <Input
+                          id="release-reason"
+                          required
+                          maxLength={500}
+                          value={releaseReason}
+                          onChange={(e) => setReleaseReason(e.target.value)}
+                          placeholder="Fica registrado na auditoria com o seu nome"
+                        />
+                      </div>
+                      <Button type="submit" size="sm" variant="outline" isLoading={releasing}>
+                        <Unlock className="w-3.5 h-3.5 mr-1.5" />
+                        Liberar este orçamento
+                      </Button>
+                    </form>
+                  </>
+                )
+              )}
 
               {viewingBudget.rejectionReason && (
                 <div className="p-3 rounded-lg bg-destructive/10 border border-destructive/30 text-destructive">
@@ -895,6 +1185,8 @@ export default function BudgetsAdminPage() {
         </div>
       )}
 
+      {emailResult && <EmailResultDialog result={emailResult} onClose={() => setEmailResult(null)} />}
+
       {/* Modal Faturamento & Vencimento do Boleto */}
       {invoiceTarget && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
@@ -924,7 +1216,7 @@ export default function BudgetsAdminPage() {
                     className="h-7 text-xs"
                     onClick={() => {
                       setInvoiceDueDays(d);
-                      setInvoiceDueDate(computeDatePlusDays(d));
+                      setInvoiceDueDate(datePlusDays(d));
                     }}
                   >
                     {d} dias
@@ -944,7 +1236,7 @@ export default function BudgetsAdminPage() {
                   onChange={(e) => {
                     const days = Math.max(1, parseInt(e.target.value, 10) || 1);
                     setInvoiceDueDays(days);
-                    setInvoiceDueDate(computeDatePlusDays(days));
+                    setInvoiceDueDate(datePlusDays(days));
                   }}
                   className="h-9 text-xs"
                 />
