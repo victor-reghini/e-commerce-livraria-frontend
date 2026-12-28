@@ -240,7 +240,7 @@ export function openPrintableFairEventReport(detail: FairEventDetail): void {
         <th class="th-product-left" style="width: 48%;">Título</th>
         <th class="th-product" style="width: 6%;">Est. Inicial</th>
         <th class="th-product" style="width: 7%;">${stockColLabel}</th>
-        <th class="th-product" style="width: 7%;">Preço Capa</th>
+        <th class="th-product" style="width: 7%;">Preço de Capa</th>
         <th class="th-product" style="width: 7%;">Preço Evento</th>
         <th class="th-product" style="width: 5%;">Doações</th>
         <th class="th-product" style="width: 6%;">Extravios</th>
@@ -395,7 +395,7 @@ export function exportFairEventCsv(detail: FairEventDetail): void {
       'Titulo',
       'Estoque Inicial',
       isClosed ? 'Devolvidos' : 'Estoque Atual',
-      'Preco de Capa',
+      'Preço de Capa',
       'Preco Evento',
       'Doacoes',
       'Extravios',

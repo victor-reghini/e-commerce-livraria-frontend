@@ -526,7 +526,7 @@ export function PdvTerminalTab({
                         <>
                           <div className="flex items-center justify-between gap-1 flex-wrap">
                             <span className="text-[11px] text-slate-600 dark:text-slate-400 line-through">
-                              Capa: {formatCurrencyBRL(basePrice)}
+                              Preço de Capa: {formatCurrencyBRL(basePrice)}
                             </span>
                             <Badge
                               variant="outline"
@@ -536,7 +536,7 @@ export function PdvTerminalTab({
                                   : 'border-amber-500/40 bg-amber-500/15 text-amber-800 dark:text-amber-300'
                               }`}
                             >
-                              {promoSource === 'EVENT' ? 'Promo Evento' : 'Promo Site'}
+                              {promoSource === 'EVENT' ? 'Preço Evento' : 'Preço Promocional'}
                               {discountPct > 0 ? ` -${discountPct}%` : ''}
                             </Badge>
                           </div>
@@ -546,7 +546,7 @@ export function PdvTerminalTab({
                         </>
                       ) : (
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-[10px] text-slate-600 dark:text-slate-400">Capa</span>
+                          <span className="text-[10px] text-slate-600 dark:text-slate-400">Preço de Capa</span>
                           <span className="text-sm font-bold text-emerald-700 dark:text-emerald-400">
                             {formatCurrencyBRL(item.price)}
                           </span>
@@ -642,14 +642,14 @@ export function PdvTerminalTab({
                                 : 'border-amber-500/40 text-amber-800 dark:text-amber-300'
                             }`}
                           >
-                            {linePromoSource === 'EVENT' ? 'Promo Evento' : 'Promo Site'}
+                            {linePromoSource === 'EVENT' ? 'Preço Evento' : 'Preço Promocional'}
                           </Badge>
                         )}
                       </div>
                       <p className="text-xs font-medium text-slate-900 dark:text-white truncate">{line.title}</p>
                       {hasLinePromo && line.catalogPrice !== undefined && (
                         <span className="text-[10px] text-slate-600 dark:text-slate-400 line-through">
-                          Capa: {formatCurrencyBRL(line.catalogPrice)}
+                          Preço de Capa: {formatCurrencyBRL(line.catalogPrice)}
                         </span>
                       )}
                     </div>

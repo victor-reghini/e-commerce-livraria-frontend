@@ -944,7 +944,7 @@ export default function EventsAdminPage() {
                                   </span>
                                   <div>{item.title}</div>
                                   <div className="text-[10px] text-muted-foreground">
-                                    Capa: {formatCurrencyBRL(item.coverPrice)}
+                                    Preço de Capa: {formatCurrencyBRL(item.coverPrice)}
                                   </div>
                                 </td>
                                 <td className="p-2 text-right">

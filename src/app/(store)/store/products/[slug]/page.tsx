@@ -564,7 +564,7 @@ export default function ProductDetailPage() {
                             {hasItemPromo ? (
                               <>
                                 <span className="text-[10px] text-muted-foreground line-through block">
-                                  {formatCurrencyBRL(regularItemPrice)}
+                                  Preço de Capa: {formatCurrencyBRL(regularItemPrice)}
                                 </span>
                                 <span className="font-bold text-foreground">
                                   {formatCurrencyBRL(promoItemPrice!)}
@@ -620,7 +620,12 @@ export default function ProductDetailPage() {
                 <div>
                   {hasPromo && (
                     <span className="text-sm text-muted-foreground line-through block">
-                      Preço de capa: {formatCurrencyBRL(regularPrice)}
+                      Preço de Capa: {formatCurrencyBRL(regularPrice)}
+                    </span>
+                  )}
+                  {effectivePrice > 0 && (
+                    <span className="text-xs font-medium text-muted-foreground block">
+                      {hasPromo ? 'Preço Promocional' : 'Preço de Capa'}
                     </span>
                   )}
                   <div className="text-3xl font-extrabold text-foreground">

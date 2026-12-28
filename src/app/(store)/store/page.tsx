@@ -520,7 +520,7 @@ function StoreCatalogContent() {
                     <div className="flex flex-col">
                       {hasPromo && (
                         <span className="text-[11px] text-muted-foreground line-through">
-                          {formatCurrencyBRL(regularPrice)}
+                          Preço de Capa: {formatCurrencyBRL(regularPrice)}
                         </span>
                       )}
                       <span className="font-bold text-foreground text-base">

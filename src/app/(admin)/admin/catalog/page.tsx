@@ -1136,7 +1136,7 @@ export default function CatalogPage() {
       return;
     }
     if (kitForm.price <= 0) {
-      setKitError('O preço de venda do kit deve ser maior que zero.');
+      setKitError('O Preço de Capa do kit deve ser maior que zero.');
       return;
     }
     if (kitForm.isbn.trim()) {
@@ -1161,7 +1161,7 @@ export default function CatalogPage() {
         ) / 100;
       if (Math.abs(sumAllocated - kitForm.price) >= 0.005) {
         setKitError(
-          `A soma do rateio fiscal (${formatCurrencyBRL(sumAllocated)}) deve ser igual ao preço de venda do kit (${formatCurrencyBRL(kitForm.price)}).`
+          `A soma do rateio fiscal (${formatCurrencyBRL(sumAllocated)}) deve ser igual ao Preço de Capa do kit (${formatCurrencyBRL(kitForm.price)}).`
         );
         return;
       }
@@ -1289,7 +1289,7 @@ export default function CatalogPage() {
             skuOrTitle: 'LIV-TIT-068',
             field: 'price',
             invalidData: '-15.00',
-            reason: 'O preço de venda não pode ser negativo',
+            reason: 'O Preço de Capa não pode ser negativo',
           },
           {
             rowNumber: 114,
@@ -1447,7 +1447,7 @@ export default function CatalogPage() {
                   <th className="px-6 py-3">Produto / Título</th>
                   <th className="px-6 py-3">Categoria & Autores</th>
                   <th className="px-6 py-3">Variações de SKU</th>
-                  <th className="px-6 py-3">Faixa de Preço</th>
+                  <th className="px-6 py-3">Preço de Capa</th>
                   <th className="px-6 py-3 text-right">Ações</th>
                 </tr>
               </thead>
@@ -2043,7 +2043,7 @@ export default function CatalogPage() {
                         }`}
                       >
                         <div className="space-y-1">
-                          <Label className="text-xs">Preço de Venda</Label>
+                          <Label className="text-xs">Preço de Capa</Label>
                           <CurrencyInput
                             value={skuDraft.price || 0}
                             onValueChange={(price) => setSkuDraft({ ...skuDraft, price })}
@@ -2471,7 +2471,7 @@ export default function CatalogPage() {
                 </div>
                 <div className="space-y-1">
                   <Label htmlFor="kit-price" className="text-xs">
-                    Preço de Venda do Kit *
+                    Preço de Capa do Kit *
                   </Label>
                   <CurrencyInput
                     id="kit-price"
@@ -2696,7 +2696,7 @@ export default function CatalogPage() {
                       <tr>
                         <th className="p-3">Item / SKU</th>
                         <th className="p-3 w-24">Qtd</th>
-                        <th className="p-3">Preço Unitário Original</th>
+                        <th className="p-3">Preço de Capa</th>
                         <th className="p-3">Subtotal</th>
                         <th className="p-3 text-right w-14">Ação</th>
                       </tr>
@@ -2764,14 +2764,14 @@ export default function CatalogPage() {
                       <tfoot className="bg-muted/40 border-t border-border">
                         <tr>
                           <td colSpan={3} className="p-2.5 text-right text-muted-foreground">
-                            Soma dos preços originais:
+                            Soma dos Preços de Capa:
                           </td>
                           <td colSpan={2} className="p-2.5 font-semibold text-foreground">
                             {formatCurrencyBRL(
                               kitForm.items.reduce((acc, it) => acc + it.unitPrice * it.quantity, 0)
                             )}{' '}
                             <span className="text-muted-foreground font-normal">
-                              (Venda do Kit: {formatCurrencyBRL(kitForm.price)})
+                              (Preço de Capa do Kit: {formatCurrencyBRL(kitForm.price)})
                             </span>
                           </td>
                         </tr>
@@ -3144,6 +3144,9 @@ export default function CatalogPage() {
                 </h4>
                 <p className="text-xs text-muted-foreground mt-1">
                   Formatos aceitos: Microsoft Excel (.xlsx) ou CSV com codificação UTF-8
+                </p>
+                <p className="text-xs text-muted-foreground mt-1">
+                  Título da coluna de preço: “Preço de Capa”. Planilhas antigas, com “preco”, continuam valendo.
                 </p>
               </div>
 

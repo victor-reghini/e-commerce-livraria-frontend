@@ -800,7 +800,7 @@ export function EventProductsTab({
                 <p className="text-xs font-mono text-primary font-semibold">{editingProduct.skuCode}</p>
                 <p className="text-sm font-semibold text-foreground">{editingProduct.title}</p>
                 <p className="text-xs text-muted-foreground mt-1">
-                  Capa: {formatCurrencyBRL(editingProduct.coverPrice)} • Estoque atual no evento:{' '}
+                  Preço de Capa: {formatCurrencyBRL(editingProduct.coverPrice)} • Estoque atual no evento:{' '}
                   <strong>{editingProduct.currentStock} un</strong>
                 </p>
               </div>
