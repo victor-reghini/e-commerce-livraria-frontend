@@ -14,12 +14,14 @@ import type { Company } from '@/types/stock';
 import type { CashShift, PosSale } from '@/types/pos';
 import { PdvTerminalTab } from '@/components/pdv/PdvTerminalTab';
 import { PdvShiftTab } from '@/components/pdv/PdvShiftTab';
+import { PdvEventDaysTab } from '@/components/pdv/PdvEventDaysTab';
 import { PdvSyncTab } from '@/components/pdv/PdvSyncTab';
 import { PdvThemeToggle } from '@/components/pdv/PdvThemeToggle';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { PdvScreenSkeleton } from '@/components/ui/skeleton';
 import {
+  CalendarCheck,
   Smartphone,
   ScanBarcode,
   Coins,
@@ -33,7 +35,7 @@ import {
   MapPin,
 } from 'lucide-react';
 
-type PdvTab = 'terminal' | 'shift' | 'sync';
+type PdvTab = 'terminal' | 'shift' | 'days' | 'sync';
 
 function extractErr(err: unknown, fallback: string): string {
   if (err && typeof err === 'object' && 'response' in err) {
@@ -263,6 +265,9 @@ function PdvWorkspaceContent() {
           setSuccessMsg(
             `Sincronização concluída: ${res.successfullyProcessed} enviada(s), ${res.alreadyProcessedDuplicates} duplicata(s) ignorada(s), ${res.failures} falha(s).`
           );
+          if (res.failureReasons?.length) {
+            setErrorMsg(`Vendas que continuam na fila: ${res.failureReasons.join(' ')}`);
+          }
         }
       } catch (err) {
         if (showFeedback) {
@@ -305,6 +310,7 @@ function PdvWorkspaceContent() {
 
   const pendingOfflineCount = offlineSales.filter((s) => !s.synced).length;
   const companyDisplayName = selectedCompany?.name || 'Unidade / Balcão';
+  const isEventLocation = Boolean(selectedCompany && !selectedCompany.headquarters);
 
   return (
     <div className="flex-1 flex flex-col p-4 sm:p-6 max-w-7xl mx-auto w-full gap-5">
@@ -404,6 +410,20 @@ function PdvWorkspaceContent() {
             Controle de Turno
           </button>
 
+          {isEventLocation && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('days')}
+              className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold transition ${activeTab === 'days'
+                ? 'bg-violet-600 text-white'
+                : 'bg-slate-800 border border-slate-700 text-slate-300 hover:text-white'
+                }`}
+            >
+              <CalendarCheck className="w-4 h-4" />
+              Conferência Diária
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => setActiveTab('sync')}
@@ -458,7 +478,7 @@ function PdvWorkspaceContent() {
           companyCnpj={selectedCompany?.cnpj}
           operatorId={user?.id || 'OPERATOR'}
           isOnline={isOnline}
-          isEventLocation={Boolean(selectedCompany && !selectedCompany.headquarters)}
+          isEventLocation={isEventLocation}
           catalogItems={catalogItems}
           isLoadingCatalog={isSyncingCatalog}
           currentShift={currentShift}
@@ -483,6 +503,20 @@ function PdvWorkspaceContent() {
             syncCatalogForCompany(selectedCompanyId);
             loadShiftAndSales(selectedCompanyId);
           }}
+          onError={(m) => {
+            setSuccessMsg(null);
+            setErrorMsg(m);
+          }}
+          onSuccess={(m) => {
+            setErrorMsg(null);
+            setSuccessMsg(m);
+          }}
+        />
+      )}
+
+      {activeTab === 'days' && isEventLocation && (
+        <PdvEventDaysTab
+          companyId={selectedCompanyId}
           onError={(m) => {
             setSuccessMsg(null);
             setErrorMsg(m);

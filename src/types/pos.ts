@@ -137,6 +137,7 @@ export interface OfflineBatchSyncResult {
   alreadyProcessedDuplicates: number;
   failures: number;
   processedSales: PosSale[];
+  failureReasons?: string[];
 }
 
 export interface ThermalReceipt {

@@ -11,7 +11,8 @@ import { Label } from '@/components/ui/label';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Pagination, usePagination } from '@/components/ui/pagination';
-import { Plus, Edit2, Ban, X, Trash2, AlertCircle, ShoppingBag } from 'lucide-react';
+import { Plus, Edit2, Ban, X, Trash2, AlertCircle, ShoppingBag, Lock } from 'lucide-react';
+import { eventDayOf, useEventDays } from './eventDays';
 
 interface EventSalesTabProps {
   detail: FairEventDetail;
@@ -47,6 +48,10 @@ interface SaleDraftItem {
 
 export function EventSalesTab({ detail, onUpdated, onError, onSuccess }: EventSalesTabProps) {
   const canEditSales = detail.status === 'ATIVO' || detail.status === 'FECHAMENTO';
+  const { overview, failed } = useEventDays(detail);
+  const daysReady = !!overview || failed;
+  const isDayClosed = (date: string | Date) =>
+    !!overview?.days.some((d) => d.date === eventDayOf(date) && d.status !== 'ABERTO');
 
   const [isSaleModalOpen, setIsSaleModalOpen] = useState(false);
   const [editingSale, setEditingSale] = useState<EventSale | null>(null);
@@ -248,8 +253,13 @@ export function EventSalesTab({ detail, onUpdated, onError, onSuccess }: EventSa
               Pedidos registrados no PDV ou diretamente na gestão do evento (R$ 0,00 contabilizado como doação).
             </CardDescription>
           </div>
-          {canEditSales ? (
-            <Button size="sm" onClick={openNewSaleModal}>
+          {canEditSales && isDayClosed(new Date()) ? (
+            <Badge variant="outline" className="text-xs py-1 px-2.5">
+              <Lock className="w-3.5 h-3.5 mr-1.5" />
+              O dia de hoje já foi conferido e fechado
+            </Badge>
+          ) : canEditSales ? (
+            <Button size="sm" disabled={!daysReady} onClick={openNewSaleModal}>
               <Plus className="w-4 h-4 mr-1.5" />
               Registrar Venda / Doação
             </Button>
@@ -323,7 +333,13 @@ export function EventSalesTab({ detail, onUpdated, onError, onSuccess }: EventSa
                       <td className="p-3 text-right font-bold">{formatCurrencyBRL(sale.total)}</td>
                       {canEditSales && (
                         <td className="p-3 text-right whitespace-nowrap">
-                          {sale.status !== 'CANCELADA' && (
+                          {sale.status !== 'CANCELADA' && isDayClosed(sale.createdAt) && (
+                            <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
+                              <Lock className="w-3 h-3" />
+                              Dia fechado
+                            </span>
+                          )}
+                          {sale.status !== 'CANCELADA' && daysReady && !isDayClosed(sale.createdAt) && (
                             <div className="inline-flex items-center gap-1">
                               <Button
                                 type="button"

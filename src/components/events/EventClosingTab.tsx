@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { fairEventsApi } from '@/lib/api/events';
 import { formatCurrencyBRL } from '@/lib/utils/formatters';
+import { formatPeriodDate } from '@/lib/utils/eventReportPrint';
 import type { EventFinancialEntry, FairEventDetail, PaymentMethodSummary } from '@/types/events';
 import type { Company } from '@/types/stock';
 import { Button } from '@/components/ui/button';
@@ -22,11 +23,13 @@ import {
   X,
   RotateCcw,
 } from 'lucide-react';
+import { useEventDays } from './eventDays';
 
 interface EventClosingTabProps {
   detail: FairEventDetail;
   mainStockCompanies: Company[];
   onUpdated: (nextDetail: FairEventDetail) => void;
+  onOpenDays: () => void;
   onError: (msg: string) => void;
   onSuccess: (msg: string) => void;
 }
@@ -44,10 +47,14 @@ export function EventClosingTab({
   detail,
   mainStockCompanies,
   onUpdated,
+  onOpenDays,
   onError,
   onSuccess,
 }: EventClosingTabProps) {
   const isFinalized = detail.status === 'FINALIZADO';
+  const { overview: days, failed: daysFailed } = useEventDays(detail);
+  const pendingDaysText = days?.pendingDays.map(formatPeriodDate).join(', ');
+  const closedDaysCount = days?.days.filter((d) => d.status !== 'ABERTO').length ?? 0;
 
   // Local draft edits for payment verified totals
   const [verifiedDraft, setVerifiedDraft] = useState<Record<string, number>>({});
@@ -185,6 +192,61 @@ export function EventClosingTab({
 
   return (
     <div className="space-y-6">
+      {/* 0. Soma das conferências diárias */}
+      <Card>
+        <CardHeader className="p-5 pb-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div>
+            <CardTitle className="text-base">Soma das Conferências Diárias</CardTitle>
+            <CardDescription className="text-xs">
+              {closedDaysCount} dia(s) fechado(s). Use estes valores para preencher a conferência final abaixo.
+            </CardDescription>
+          </div>
+          <Button type="button" size="sm" variant="outline" onClick={onOpenDays}>
+            Abrir conferência diária
+          </Button>
+        </CardHeader>
+        <CardContent className="p-5 pt-2 space-y-3">
+          {daysFailed && (
+            <p className="text-xs text-destructive">Não foi possível carregar as conferências diárias.</p>
+          )}
+          {!!days?.pendingDays.length && (
+            <div className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-800 dark:text-amber-300 text-xs flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+              <span>
+                Dias com vendas ainda não conferidos: <strong>{pendingDaysText}</strong> (
+                {formatCurrencyBRL(days.pendingTotal)} fora da soma abaixo).
+              </span>
+            </div>
+          )}
+          {!!days && closedDaysCount > 0 && (
+            <div className="border border-border rounded-lg overflow-x-auto">
+              <table className="w-full text-xs text-left">
+                <thead className="bg-muted/60 text-muted-foreground border-b border-border">
+                  <tr>
+                    <th className="p-3">Forma de Pagamento</th>
+                    <th className="p-3 text-right">Esperado</th>
+                    <th className="p-3 text-right">Contado</th>
+                    <th className="p-3 text-right">Diferença</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {days.closedTotals.map((p) => (
+                    <tr key={p.paymentMethod}>
+                      <td className="p-3 font-semibold">{p.label}</td>
+                      <td className="p-3 text-right">{formatCurrencyBRL(p.expected)}</td>
+                      <td className="p-3 text-right">{formatCurrencyBRL(p.counted ?? 0)}</td>
+                      <td className={`p-3 text-right ${p.difference ? 'font-bold text-destructive' : ''}`}>
+                        {formatCurrencyBRL(p.difference ?? 0)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
       {/* 1. Conferência de Pagamentos & Volumes de Venda */}
       <Card>
         <CardHeader className="p-5 pb-3">
@@ -590,6 +652,22 @@ export function EventClosingTab({
                 <li>A unidade de estoque exclusiva ({detail.companyCode}) será inativada automaticamente.</li>
                 <li>O evento passará para o status <strong>Finalizado</strong> (somente relatório estático).</li>
               </ul>
+
+              {(!!days?.pendingDays.length || daysFailed) && (
+                <div className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-800 dark:text-amber-300 flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <span>
+                    {daysFailed ? (
+                      'Não foi possível verificar se todos os dias foram conferidos.'
+                    ) : (
+                      <>
+                        Ainda não conferidos: <strong>{pendingDaysText}</strong>. Depois de finalizar, não será mais
+                        possível fechar esses dias.
+                      </>
+                    )}
+                  </span>
+                </div>
+              )}
 
               {detail.summary.totalCurrentStock > 0 && (
                 <div className="space-y-1.5">

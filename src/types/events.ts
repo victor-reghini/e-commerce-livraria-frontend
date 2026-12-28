@@ -207,3 +207,90 @@ export interface UpsertFinancialEntryRequest {
   value: number;
   verifiedValue?: number | null;
 }
+
+export type EventDayStatus = 'ABERTO' | 'FECHADO' | 'FECHADO_COM_DIFERENCA';
+
+export interface EventDayPaymentLine {
+  paymentMethod: PaymentMethod;
+  label: string;
+  salesCount: number;
+  expected: number;
+  counted: number | null;
+  difference: number | null;
+}
+
+export interface EventDayItemLine {
+  skuId: string;
+  skuCode: string;
+  title: string;
+  soldQuantity: number;
+  donatedQuantity: number;
+  salesAmount: number;
+  /** Unidades que saíram do estoque pelas vendas do dia, incluindo as que foram dentro de kits */
+  stockOut: number;
+  /** Nulo em kit, que não tem saldo próprio */
+  expectedStock: number | null;
+  countedStock: number | null;
+  difference: number | null;
+}
+
+export interface EventDayClosing {
+  id: string;
+  date: string;
+  status: EventDayStatus;
+  salesCount: number;
+  cancelledCount: number;
+  expectedTotal: number;
+  countedTotal: number;
+  differenceTotal: number;
+  itemsWithDifference: number;
+  payments: EventDayPaymentLine[];
+  items: EventDayItemLine[];
+  justification?: string | null;
+  notes?: string | null;
+  closedByName: string;
+  closedAt: string;
+  reopenedByName?: string | null;
+  reopenedAt?: string | null;
+  reopenReason?: string | null;
+}
+
+export interface EventDayDetail {
+  date: string;
+  status: EventDayStatus;
+  salesCount: number;
+  cancelledCount: number;
+  expectedTotal: number;
+  payments: EventDayPaymentLine[];
+  items: EventDayItemLine[];
+  revision: string | null;
+  closings: EventDayClosing[];
+}
+
+export interface EventDaySummary {
+  date: string;
+  status: EventDayStatus;
+  salesCount: number;
+  expectedTotal: number;
+  countedTotal: number | null;
+  differenceTotal: number | null;
+  itemsWithDifference: number;
+  closedByName?: string | null;
+  closedAt?: string | null;
+  timesReopened: number;
+}
+
+export interface EventDaysOverview {
+  days: EventDaySummary[];
+  closedTotals: EventDayPaymentLine[];
+  pendingTotal: number;
+  pendingDays: string[];
+}
+
+export interface CloseEventDayRequest {
+  revision: string;
+  payments: Array<{ paymentMethod: PaymentMethod; countedValue: number }>;
+  items: Array<{ skuId: string; countedQuantity: number }>;
+  justification?: string;
+  notes?: string;
+}
