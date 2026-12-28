@@ -38,6 +38,10 @@ export function CartDrawer() {
   } = useCartStore();
 
   const [zipInput, setZipInput] = useState(shippingZip);
+  // Ao recarregar a página, o CEP guardado no aparelho só chega depois do primeiro render
+  useEffect(() => {
+    setZipInput((current) => current || shippingZip);
+  }, [shippingZip]);
 
   // Quem já informou o CEP vê o frete recalculado quando o carrinho muda
   const itemsKey = cartSignature(items);

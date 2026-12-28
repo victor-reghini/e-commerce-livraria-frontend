@@ -72,6 +72,10 @@ export default function ProductDetailPage() {
   const [relatedBooks, setRelatedBooks] = useState<CarouselBookItem[]>([]);
   const [loadingRelated, setLoadingRelated] = useState(false);
   const [zipInput, setZipInput] = useState(shippingZip || '');
+  // Ao recarregar a página, o CEP guardado no aparelho só chega depois do primeiro render
+  useEffect(() => {
+    setZipInput((current) => current || shippingZip);
+  }, [shippingZip]);
   const [previewQuotes, setPreviewQuotes] = useState<ShippingQuote[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);

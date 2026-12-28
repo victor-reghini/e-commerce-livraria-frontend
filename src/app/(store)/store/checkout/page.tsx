@@ -84,6 +84,15 @@ export default function CheckoutPage() {
   const [copiedLabel, setCopiedLabel] = useState<string | null>(null);
   const [isPollingPix, setIsPollingPix] = useState(false);
 
+  // Ao recarregar a página, o usuário e o CEP guardados no aparelho só chegam depois do primeiro render
+  useEffect(() => {
+    setCustomerName((current) => current || user?.name || '');
+    setCustomerEmail((current) => current || user?.email || '');
+  }, [user?.name, user?.email]);
+  useEffect(() => {
+    setZipCode((current) => current || shippingZip);
+  }, [shippingZip]);
+
   const subtotal = cartSubtotal(items);
   // Sem cotação atual, o frete guardado de antes não vale como preço
   const quotedShipping = shippingQuotes.find((q) => sameShipping(q, selectedShipping)) ?? null;

@@ -62,7 +62,7 @@ export default function CustomerAccountPage() {
 
   useEffect(() => {
     loadAccountData();
-  }, [isAuthenticated]);
+  }, []);
 
   const ebookBySkuId = useMemo(() => {
     const map = new Map<string, { product: Product; skuId: string }>();

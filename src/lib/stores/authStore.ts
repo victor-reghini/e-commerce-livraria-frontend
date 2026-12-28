@@ -36,11 +36,13 @@ interface AuthState {
 export const useAuthStore = create<AuthState>()(
   persist(
     (set, get) => ({
+      // O estado inicial é igual no servidor e no navegador: o React o usa ao assumir o HTML
+      // pronto. O que está guardado no aparelho só entra no `merge` abaixo.
       user: null,
-      accessToken: getStoredAccessToken(),
-      refreshToken: getStoredRefreshToken(),
-      activeBranchId: getStoredBranchId(),
-      isAuthenticated: !!getStoredAccessToken(),
+      accessToken: null,
+      refreshToken: null,
+      activeBranchId: null,
+      isAuthenticated: false,
       isLoading: false,
       error: null,
 
@@ -192,6 +194,14 @@ export const useAuthStore = create<AuthState>()(
         refreshToken: state.refreshToken,
         activeBranchId: state.activeBranchId,
         isAuthenticated: state.isAuthenticated,
+      }),
+      merge: (persisted, current) => ({
+        ...current,
+        accessToken: getStoredAccessToken(),
+        refreshToken: getStoredRefreshToken(),
+        activeBranchId: getStoredBranchId(),
+        isAuthenticated: !!getStoredAccessToken(),
+        ...(persisted as Partial<AuthState> | undefined),
       }),
     }
   )
