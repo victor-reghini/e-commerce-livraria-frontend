@@ -11,6 +11,13 @@ e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 > Publique **depois** do backend. Guias de uso para a equipe: `deploy/docs/ADMIN.md` §16, no repositório do backend.
 
+### Históricos completos e catálogo inteiro na loja
+- **Corrigido:** Pedidos, Fiscal e Orçamentos mostravam e somavam só os registros mais recentes. Agora a lista vem paginada do servidor, com todo o histórico.
+- **Novo:** filtro por período nas três telas. Os totais do topo são do período; os outros filtros mudam só a lista.
+- **Corrigido:** a aba de emissão do Fiscal lista todos os pedidos sem nota ativa, não só os recentes. "Selecionar página" marca a página visível e mantém o que já foi marcado nas outras.
+- **Corrigido:** a página inicial da loja parava em 500 livros. A conta do cliente procurava e-books só nos 200 primeiros e podia não mostrar um e-book comprado.
+- **Interno:** `useServerPage` (`src/lib/hooks/useServerPage.ts`) pagina no servidor e descarta respostas atrasadas. `PeriodFilter` é o filtro de período.
+
 ### Aviso quando uma consulta falha
 - **Corrigido:** o PDV mostrava o caixa como fechado quando a consulta do turno falhava. Agora mantém o último turno conhecido da unidade ou diz "Turno não consultado", com opção de tentar de novo. Sem conexão, segue com o que está guardado no aparelho, sem aviso de falha.
 - **Corrigido:** Catálogo, Estoque e Feiras & Stands mostravam estoque 0 quando a consulta falhava. Agora mostram "não consultado", e a inclusão de itens em remessa ou evento espera o saldo.

@@ -2,17 +2,19 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { fiscalApi } from '@/lib/api/fiscal';
-import { ecommerceApi } from '@/lib/api/ecommerce';
 import { formatCurrencyBRL, formatDate } from '@/lib/utils/formatters';
 import type { FiscalInvoice, FiscalModel, FiscalStatus, SefazStatus } from '@/types/fiscal';
-import type { Order } from '@/types/ecommerce';
+import type { Period } from '@/types/history';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Pagination, usePagination } from '@/components/ui/pagination';
+import { LoadError } from '@/components/ui/load-error';
+import { Pagination } from '@/components/ui/pagination';
+import { PeriodFilter } from '@/components/ui/period-filter';
 import { TableCardSkeleton } from '@/components/ui/skeleton';
+import { useServerPage } from '@/lib/hooks/useServerPage';
 import { apiErrorMessage, apiErrorStatus } from '@/lib/utils/apiError';
 import {
   AlertTriangle,
@@ -85,9 +87,6 @@ export default function FiscalAdminPage() {
   const [checkingSefaz, setCheckingSefaz] = useState(false);
 
   const [manualContingency, setManualContingency] = useState(false);
-  const [invoices, setInvoices] = useState<FiscalInvoice[]>([]);
-  const [orders, setOrders] = useState<Order[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(
     null
   );
@@ -98,6 +97,38 @@ export default function FiscalAdminPage() {
   const [searchingKey, setSearchingKey] = useState(false);
   const [modelFilter, setModelFilter] = useState<'ALL' | FiscalModel>('ALL');
   const [statusFilter, setStatusFilter] = useState<'ALL' | FiscalStatus>('ALL');
+  const [period, setPeriod] = useState<Period>({});
+
+  const fetchInvoices = useCallback(
+    (page: number, size: number) =>
+      fiscalApi.searchInvoices(
+        {
+          ...period,
+          model: modelFilter === 'ALL' ? undefined : modelFilter,
+          status: statusFilter === 'ALL' ? undefined : statusFilter,
+        },
+        page,
+        size
+      ),
+    [period, modelFilter, statusFilter]
+  );
+  const {
+    data: invoicePage,
+    error: invoicesError,
+    isLoading,
+    reload: reloadInvoices,
+    pagination: invoicesPagination,
+  } = useServerPage(fetchInvoices);
+
+  // O servidor decide o que falta emitir: só ele conhece todas as notas
+  const {
+    data: pendingPage,
+    error: pendingError,
+    isLoading: isLoadingPending,
+    reload: reloadPending,
+    pagination: pendingPagination,
+  } = useServerPage(fiscalApi.listPendingOrders);
+  const pendingOrders = pendingPage?.items ?? [];
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   // DANFE modal
@@ -169,101 +200,39 @@ export default function FiscalAdminPage() {
     }
   }, []);
 
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [invoicesFailed, setInvoicesFailed] = useState(false);
-
-  const loadFiscalData = useCallback(async () => {
-    setIsLoading(true);
-    try {
-      const [invoicesRes, ordersRes] = await Promise.allSettled([
-        fiscalApi.listInvoices(0, 100),
-        ecommerceApi.listOrders(0, 50),
-      ]);
-      const invoicesOk = invoicesRes.status === 'fulfilled';
-      const ordersOk = ordersRes.status === 'fulfilled';
-      setInvoices(invoicesOk && Array.isArray(invoicesRes.value) ? invoicesRes.value : []);
-      // Sem as notas, todo pedido pareceria pendente e poderia ser emitido de novo
-      setOrders(invoicesOk && ordersOk && Array.isArray(ordersRes.value) ? ordersRes.value : []);
-      setInvoicesFailed(!invoicesOk);
-      setLoadError(
-        !invoicesOk
-          ? 'Não foi possível carregar as notas fiscais. Os totais não valem, e os pedidos pendentes ficam ocultos para evitar emissão em dobro.'
-          : !ordersOk
-            ? 'Não foi possível carregar os pedidos pendentes de emissão.'
-            : null
-      );
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
+  const loadFiscalData = useCallback(
+    () => Promise.all([reloadInvoices(), reloadPending()]),
+    [reloadInvoices, reloadPending]
+  );
+  const loadError = invoicesError
+    ? 'Não foi possível carregar as notas fiscais. A lista e os totais não valem.'
+    : pendingError
+      ? 'Não foi possível carregar os pedidos pendentes de emissão.'
+      : null;
 
   useEffect(() => {
-    loadFiscalData();
     handleCheckSefaz(uf);
-  }, [loadFiscalData, handleCheckSefaz, uf]);
+  }, [handleCheckSefaz, uf]);
 
   const effectiveContingencyActive =
     manualContingency || (sefazStatus !== null && !sefazStatus.operational);
 
   const invoiceStats = useMemo(() => {
-    const authorized = invoices.filter((i) => i.status === 'AUTORIZADA');
-    const contingency = invoices.filter((i) => i.status === 'CONTINGENCIA');
-    const canceledOrRejected = invoices.filter(
-      (i) => i.status === 'CANCELADA' || i.status === 'REJEITADA'
-    );
-    const totalAuthorizedValue = authorized.reduce((acc, item) => acc + (item.totalAmount || 0), 0);
+    if (!invoicePage) return null;
+    const count = (...statuses: FiscalStatus[]) =>
+      statuses.reduce((sum, s) => sum + (invoicePage.totals[s]?.count ?? 0), 0);
     return {
-      total: invoices.length,
-      authorizedCount: authorized.length,
-      contingencyCount: contingency.length,
-      canceledCount: canceledOrRejected.length,
-      totalAuthorizedValue,
+      total: Object.values(invoicePage.totals).reduce((sum, t) => sum + t.count, 0),
+      authorizedCount: count('AUTORIZADA'),
+      contingencyCount: count('CONTINGENCIA'),
+      canceledCount: count('CANCELADA', 'REJEITADA'),
+      totalAuthorizedValue: invoicePage.totals.AUTORIZADA?.amount ?? 0,
     };
-  }, [invoices]);
+  }, [invoicePage]);
 
-  const invoiceByOrderId = useMemo(() => {
-    const map = new Map<string, FiscalInvoice>();
-    for (const inv of invoices) {
-      if (inv.orderId && inv.status !== 'CANCELADA') {
-        map.set(inv.orderId, inv);
-      }
-    }
-    return map;
-  }, [invoices]);
-
-  const pendingOrders = useMemo(
-    () => orders.filter((o) => o.status !== 'CANCELADO' && !invoiceByOrderId.has(o.id)),
-    [orders, invoiceByOrderId]
-  );
-
-  const filteredInvoices = useMemo(() => {
-    const base = searchedInvoice ? [searchedInvoice] : invoices;
-    return base.filter((inv) => {
-      if (modelFilter !== 'ALL' && inv.model !== modelFilter) return false;
-      if (statusFilter !== 'ALL' && inv.status !== statusFilter) return false;
-      return true;
-    });
-  }, [invoices, searchedInvoice, modelFilter, statusFilter]);
-
-  const {
-    page: invoicesPage,
-    setPage: setInvoicesPage,
-    pageSize: invoicesPageSize,
-    setPageSize: setInvoicesPageSize,
-    totalItems: invoicesTotalItems,
-    totalPages: invoicesTotalPages,
-    paginatedItems: paginatedInvoices,
-  } = usePagination(filteredInvoices, 20);
-
-  const {
-    page: emissionOrdersPage,
-    setPage: setEmissionOrdersPage,
-    pageSize: emissionOrdersPageSize,
-    setPageSize: setEmissionOrdersPageSize,
-    totalItems: emissionOrdersTotalItems,
-    totalPages: emissionOrdersTotalPages,
-    paginatedItems: paginatedEmissionOrders,
-  } = usePagination(orders, 20);
+  const visibleInvoices = searchedInvoice ? [searchedInvoice] : (invoicePage?.items ?? []);
+  const pageSelected =
+    pendingOrders.length > 0 && pendingOrders.every((o) => selectedOrderIds.includes(o.id));
 
   const handleCopyKey = async (inv: FiscalInvoice) => {
     if (!inv.accessKey) return;
@@ -367,7 +336,6 @@ export default function FiscalAdminPage() {
     setFeedback(null);
     try {
       const updated = await fiscalApi.cancelInvoice(cancelTarget.id, trimmed);
-      setInvoices((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
       if (searchedInvoice?.id === updated.id) setSearchedInvoice(updated);
       setCancelTarget(null);
       setCancelReason('');
@@ -375,6 +343,7 @@ export default function FiscalAdminPage() {
         type: 'success',
         text: `Nota #${updated.invoiceNumber} cancelada perante a SEFAZ (cStat 135).`,
       });
+      await loadFiscalData();
     } catch (err: unknown) {
       const msg =
         (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
@@ -575,7 +544,7 @@ export default function FiscalAdminPage() {
               </div>
               <p className="text-xs text-muted-foreground">
                 {manualContingency
-                  ? `Modo de Contingência Offline (FS-DA / EPEC) chaveado pelo operador. Notas emitidas durante indisponibilidade ficam marcadas em CONTINGÊNCIA (${invoiceStats.contingencyCount} pendente(s) no histórico).`
+                  ? `Modo de Contingência Offline (FS-DA / EPEC) chaveado pelo operador. Notas emitidas durante indisponibilidade ficam marcadas em CONTINGÊNCIA (${invoiceStats?.contingencyCount ?? '-'} pendente(s) no período).`
                   : sefazStatus?.statusMessage || 'Aguardando verificação de status da SEFAZ...'}
               </p>
             </div>
@@ -598,11 +567,7 @@ export default function FiscalAdminPage() {
         </CardContent>
       </Card>
 
-      {loadError && (
-        <p role="alert" className="p-3 rounded-lg border border-destructive/30 bg-destructive/10 text-xs text-destructive">
-          {loadError}
-        </p>
-      )}
+      <LoadError message={loadError} onRetry={loadFiscalData} />
 
       {feedback && (
         <div
@@ -631,7 +596,7 @@ export default function FiscalAdminPage() {
         <Card>
           <CardContent className="p-4">
             <span className="text-xs text-muted-foreground">Notas Emitidas</span>
-            <div className="text-2xl font-extrabold text-foreground mt-1">{invoiceStats.total}</div>
+            <div className="text-2xl font-extrabold text-foreground mt-1">{invoiceStats?.total ?? '-'}</div>
             <span className="text-[11px] text-muted-foreground">NF-e 55 e NFC-e 65</span>
           </CardContent>
         </Card>
@@ -639,10 +604,10 @@ export default function FiscalAdminPage() {
           <CardContent className="p-4">
             <span className="text-xs text-muted-foreground">Autorizadas SEFAZ</span>
             <div className="text-2xl font-extrabold text-emerald-600 dark:text-emerald-400 mt-1">
-              {invoiceStats.authorizedCount}
+              {invoiceStats?.authorizedCount ?? '-'}
             </div>
             <span className="text-[11px] text-muted-foreground">
-              Total: {formatCurrencyBRL(invoiceStats.totalAuthorizedValue)}
+              Total: {invoiceStats ? formatCurrencyBRL(invoiceStats.totalAuthorizedValue) : '-'}
             </span>
           </CardContent>
         </Card>
@@ -650,7 +615,7 @@ export default function FiscalAdminPage() {
           <CardContent className="p-4">
             <span className="text-xs text-muted-foreground">Em Contingência</span>
             <div className="text-2xl font-extrabold text-amber-600 dark:text-amber-400 mt-1">
-              {invoiceStats.contingencyCount}
+              {invoiceStats?.contingencyCount ?? '-'}
             </div>
             <span className="text-[11px] text-muted-foreground">Aguardando retorno SEFAZ</span>
           </CardContent>
@@ -659,7 +624,7 @@ export default function FiscalAdminPage() {
           <CardContent className="p-4">
             <span className="text-xs text-muted-foreground">Canceladas / Rejeitadas</span>
             <div className="text-2xl font-extrabold text-rose-600 dark:text-rose-400 mt-1">
-              {invoiceStats.canceledCount}
+              {invoiceStats?.canceledCount ?? '-'}
             </div>
             <span className="text-[11px] text-muted-foreground">Eventos cStat 135 / rejeições</span>
           </CardContent>
@@ -674,7 +639,7 @@ export default function FiscalAdminPage() {
           onClick={() => setActiveTab('INVOICES')}
         >
           <Layers className="w-4 h-4 mr-1.5" />
-          Notas Fiscais ({invoices.length})
+          Notas Fiscais ({invoiceStats?.total ?? '-'})
         </Button>
         <Button
           size="sm"
@@ -682,7 +647,7 @@ export default function FiscalAdminPage() {
           onClick={() => setActiveTab('EMISSION')}
         >
           <FilePlus2 className="w-4 h-4 mr-1.5" />
-          Emissão Manual & em Lote ({pendingOrders.length} pendente{pendingOrders.length === 1 ? '' : 's'})
+          Emissão Manual & em Lote ({pendingPage ? pendingPage.totalItems : '-'} pendente{pendingPage?.totalItems === 1 ? '' : 's'})
         </Button>
       </div>
 
@@ -745,6 +710,7 @@ export default function FiscalAdminPage() {
                   <option value="REJEITADA">Rejeitada</option>
                   <option value="EMITIDA">Emitida</option>
                 </select>
+                <PeriodFilter value={period} onChange={setPeriod} />
               </div>
             </CardContent>
           </Card>
@@ -752,11 +718,11 @@ export default function FiscalAdminPage() {
           {/* Invoices Table */}
           <Card>
             <CardContent className="p-0 overflow-x-auto">
-              {isLoading ? (
+              {isLoading && !searchedInvoice ? (
                 <TableCardSkeleton rows={6} columns={6} />
-              ) : filteredInvoices.length === 0 ? (
+              ) : visibleInvoices.length === 0 ? (
                 <div className="p-10 text-center text-xs text-muted-foreground">
-                  {invoicesFailed
+                  {invoicesError
                     ? 'As notas fiscais não foram carregadas.'
                     : 'Nenhuma nota fiscal encontrada para os filtros aplicados.'}
                 </div>
@@ -773,7 +739,7 @@ export default function FiscalAdminPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
-                    {paginatedInvoices.map((inv) => {
+                    {visibleInvoices.map((inv) => {
                       const totalTaxes =
                         (inv.totalTaxIcms || 0) + (inv.totalTaxPis || 0) + (inv.totalTaxCofins || 0);
                       const canCancel = inv.status === 'AUTORIZADA' || inv.status === 'CONTINGENCIA';
@@ -884,15 +850,7 @@ export default function FiscalAdminPage() {
                 </table>
               )}
             </CardContent>
-            <Pagination
-              page={invoicesPage}
-              totalPages={invoicesTotalPages}
-              totalItems={invoicesTotalItems}
-              pageSize={invoicesPageSize}
-              onPageChange={setInvoicesPage}
-              onPageSizeChange={setInvoicesPageSize}
-              pageSizeOptions={[10, 20, 50]}
-            />
+            {!searchedInvoice && <Pagination {...invoicesPagination} pageSizeOptions={[10, 20, 50]} />}
           </Card>
         </div>
       )}
@@ -930,14 +888,13 @@ export default function FiscalAdminPage() {
                     variant="outline"
                     disabled={pendingOrders.length === 0}
                     onClick={() =>
-                      setSelectedOrderIds((prev) =>
-                        prev.length === pendingOrders.length ? [] : pendingOrders.map((o) => o.id)
-                      )
+                      setSelectedOrderIds((prev) => {
+                        const others = prev.filter((id) => !pendingOrders.some((o) => o.id === id));
+                        return pageSelected ? others : [...others, ...pendingOrders.map((o) => o.id)];
+                      })
                     }
                   >
-                    {selectedOrderIds.length === pendingOrders.length && pendingOrders.length > 0
-                      ? 'Desmarcar todos'
-                      : 'Selecionar pendentes'}
+                    {pageSelected ? 'Desmarcar página' : 'Selecionar página'}
                   </Button>
                   <Button
                     size="sm"
@@ -969,11 +926,13 @@ export default function FiscalAdminPage() {
             )}
 
             <CardContent className="p-0 overflow-x-auto">
-              {orders.length === 0 ? (
+              {isLoadingPending && !pendingPage ? (
+                <TableCardSkeleton rows={6} columns={6} />
+              ) : pendingOrders.length === 0 ? (
                 <div className="p-8 text-center text-xs text-muted-foreground">
-                  {loadError
+                  {pendingError
                     ? 'Os pedidos pendentes não foram carregados.'
-                    : 'Nenhum pedido carregado no momento.'}
+                    : 'Nenhum pedido sem nota fiscal.'}
                 </div>
               ) : (
                 <table className="w-full text-left border-collapse text-xs">
@@ -989,10 +948,7 @@ export default function FiscalAdminPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
-                    {paginatedEmissionOrders.map((order) => {
-                      const existingInv = invoiceByOrderId.get(order.id);
-                      const isCanceled = order.status === 'CANCELADO';
-                      const canSelect = !existingInv && !isCanceled;
+                    {pendingOrders.map((order) => {
                       const checked = selectedOrderIds.includes(order.id);
 
                       return (
@@ -1000,7 +956,6 @@ export default function FiscalAdminPage() {
                           <td className="py-2.5 px-4">
                             <input
                               type="checkbox"
-                              disabled={!canSelect}
                               checked={checked}
                               onChange={(e) => {
                                 if (e.target.checked) {
@@ -1034,44 +989,19 @@ export default function FiscalAdminPage() {
                             </Badge>
                           </td>
                           <td className="py-2.5 px-4">
-                            {existingInv ? (
-                              <div className="flex items-center gap-1.5">
-                                {getStatusBadge(existingInv.status)}
-                                <span className="font-mono text-[11px]">
-                                  #{existingInv.invoiceNumber}
-                                </span>
-                              </div>
-                            ) : isCanceled ? (
-                              <span className="text-muted-foreground">Bloqueado (cancelado)</span>
-                            ) : (
-                              <Badge variant="secondary" className="text-[10px]">
-                                Pendente NF-e
-                              </Badge>
-                            )}
+                            <Badge variant="secondary" className="text-[10px]">
+                              Pendente NF-e
+                            </Badge>
                           </td>
                           <td className="py-2.5 px-4 text-right">
-                            {existingInv ? (
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                className="h-7 px-2 text-[11px]"
-                                isLoading={loadingDanfeId === existingInv.id}
-                                onClick={() => handleOpenDanfe(existingInv)}
-                              >
-                                <Printer className="w-3.5 h-3.5 mr-1" />
-                                Ver DANFE
-                              </Button>
-                            ) : (
-                              <Button
-                                size="sm"
-                                className="h-7 px-2.5 text-[11px]"
-                                disabled={isCanceled}
-                                isLoading={emittingOrderId === order.id}
-                                onClick={() => handleEmitSingleOrder(order.id)}
-                              >
-                                Emitir NF-e
-                              </Button>
-                            )}
+                            <Button
+                              size="sm"
+                              className="h-7 px-2.5 text-[11px]"
+                              isLoading={emittingOrderId === order.id}
+                              onClick={() => handleEmitSingleOrder(order.id)}
+                            >
+                              Emitir NF-e
+                            </Button>
                           </td>
                         </tr>
                       );
@@ -1080,15 +1010,7 @@ export default function FiscalAdminPage() {
                 </table>
               )}
             </CardContent>
-            <Pagination
-              page={emissionOrdersPage}
-              totalPages={emissionOrdersTotalPages}
-              totalItems={emissionOrdersTotalItems}
-              pageSize={emissionOrdersPageSize}
-              onPageChange={setEmissionOrdersPage}
-              onPageSizeChange={setEmissionOrdersPageSize}
-              pageSizeOptions={[10, 20, 50]}
-            />
+            <Pagination {...pendingPagination} pageSizeOptions={[10, 20, 50]} />
           </Card>
 
           {/* Direct Emission by ID */}

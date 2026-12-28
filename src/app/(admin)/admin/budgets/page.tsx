@@ -7,6 +7,7 @@ import { useAuthStore } from '@/lib/stores/authStore';
 import { datePlusDays, formatCEP, formatCurrencyBRL, formatDate, formatDocument } from '@/lib/utils/formatters';
 import type { Product } from '@/types/catalog';
 import type { BudgetStatus, CorporateBudget, CreditStatus, EmailResult, OrderType } from '@/types/ecommerce';
+import type { Period } from '@/types/history';
 import type { Branch } from '@/types/auth';
 import { authApi } from '@/lib/api/auth';
 import { canOperateBranch } from '@/lib/utils/branches';
@@ -17,9 +18,11 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { CurrencyInput } from '@/components/ui/currency-input';
 import { Label } from '@/components/ui/label';
-import { Pagination, usePagination } from '@/components/ui/pagination';
+import { Pagination } from '@/components/ui/pagination';
+import { PeriodFilter } from '@/components/ui/period-filter';
 import { LoadError } from '@/components/ui/load-error';
 import { TableRowsSkeleton } from '@/components/ui/skeleton';
+import { useDebounced, useServerPage } from '@/lib/hooks/useServerPage';
 import { trackLoadFailures } from '@/lib/utils/loadFailures';
 import {
   FileSpreadsheet,
@@ -121,11 +124,34 @@ function extractErr(err: unknown, fallback: string): { status?: number; message:
 export default function BudgetsAdminPage() {
   const { user } = useAuthStore();
 
-  const [budgets, setBudgets] = useState<CorporateBudget[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | BudgetStatus>('ALL');
+  const [period, setPeriod] = useState<Period>({});
+  const searchText = useDebounced(searchQuery.trim());
+
+  const fetchBudgets = useCallback(
+    (page: number, size: number) =>
+      budgetsApi.searchBudgets(
+        {
+          ...period,
+          query: searchText || undefined,
+          status: statusFilter === 'ALL' ? undefined : statusFilter,
+        },
+        page,
+        size
+      ),
+    [period, searchText, statusFilter]
+  );
+  const {
+    data: budgetPage,
+    error: budgetsError,
+    isLoading,
+    reload: loadBudgets,
+    pagination,
+  } = useServerPage(fetchBudgets, 15);
+  const budgets = budgetPage?.items ?? [];
+  const budgetsFailed = budgetsError !== null;
 
   const [defaultLockAlert, setDefaultLockAlert] = useState<{
     budgetNumber: string;
@@ -134,7 +160,6 @@ export default function BudgetsAdminPage() {
     message: string;
   } | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [budgetsFailed, setBudgetsFailed] = useState(false);
   const [productsError, setProductsError] = useState<string | null>(null);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
 
@@ -168,29 +193,18 @@ export default function BudgetsAdminPage() {
   const [emailResult, setEmailResult] = useState<EmailResult | null>(null);
   const [sendingId, setSendingId] = useState<string | null>(null);
 
-  const loadData = async () => {
-    setIsLoading(true);
+  const loadProducts = useCallback(async () => {
     const { orElse, message } = trackLoadFailures();
-    try {
-      const [bList, pList] = await Promise.all([
-        budgetsApi.listBudgets(0, 100),
-        orElse('livros', catalogApi.listAllProducts({ active: true }), null),
-      ]);
-      setBudgets(Array.isArray(bList) ? bList : []);
-      if (Array.isArray(pList)) setProducts(pList);
-      setProductsError(message('Sem eles não é possível incluir itens no orçamento.'));
-      setBudgetsFailed(false);
-    } catch (err) {
-      setBudgetsFailed(true);
-      setActionError(extractErr(err, 'Falha ao carregar orçamentos B2B.').message);
-    } finally {
-      setIsLoading(false);
-    }
-  };
+    const list = await orElse('livros', catalogApi.listAllProducts({ active: true }), null);
+    if (Array.isArray(list)) setProducts(list);
+    setProductsError(message('Sem eles não é possível incluir itens no orçamento.'));
+  }, []);
 
   useEffect(() => {
-    loadData();
-  }, []);
+    loadProducts();
+  }, [loadProducts]);
+
+  const refresh = () => Promise.all([loadBudgets(), loadProducts()]);
 
   const loadBranches = useCallback(async () => {
     try {
@@ -258,7 +272,7 @@ export default function BudgetsAdminPage() {
       setViewingBudget(updated);
       setDefaultLockAlert(null);
       setActionSuccess(`Orçamento ${updated.budgetNumber} liberado da trava de inadimplência.`);
-      await loadData();
+      await loadBudgets();
     } catch (err) {
       setActionError(extractErr(err, 'Não foi possível liberar o orçamento.').message);
     } finally {
@@ -271,7 +285,7 @@ export default function BudgetsAdminPage() {
     setActionError(null);
     try {
       setEmailResult(await budgetsApi.sendMirror(b.id));
-      await loadData();
+      await loadBudgets();
     } catch (err) {
       setActionError(extractErr(err, 'Não foi possível preparar o espelho do orçamento.').message);
     } finally {
@@ -301,40 +315,9 @@ export default function BudgetsAdminPage() {
       .slice(0, 60);
   }, [allSkus, itemSearch]);
 
-  const filteredBudgets = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    const digits = searchQuery.replace(/\D/g, '');
-    return budgets.filter((b) => {
-      const matchesStatus = statusFilter === 'ALL' || b.status === statusFilter;
-      if (!q) return matchesStatus;
-      const matchesText =
-        b.budgetNumber.toLowerCase().includes(q) ||
-        b.corporateName.toLowerCase().includes(q) ||
-        (digits.length > 0 && b.cnpj.replace(/\D/g, '').includes(digits));
-      return matchesStatus && matchesText;
-    });
-  }, [budgets, searchQuery, statusFilter]);
-
-  const {
-    page: budgetsPage,
-    setPage: setBudgetsPage,
-    pageSize: budgetsPageSize,
-    setPageSize: setBudgetsPageSize,
-    totalItems: budgetsTotalItems,
-    totalPages: budgetsTotalPages,
-    paginatedItems: paginatedBudgets,
-  } = usePagination(filteredBudgets, 15);
-
-  const kpis = useMemo(() => {
-    const totalCount = budgets.length;
-    const pipelineValue = budgets
-      .filter((b) => b.status === 'AGUARDANDO_APROVACAO' || b.status === 'APROVADO')
-      .reduce((acc, b) => acc + b.totalAmount, 0);
-    const invoicedValue = budgets
-      .filter((b) => b.status === 'FATURADO')
-      .reduce((acc, b) => acc + b.totalAmount, 0);
-    return { totalCount, pipelineValue, invoicedValue };
-  }, [budgets]);
+  const totalsOf = (...statuses: BudgetStatus[]) =>
+    statuses.reduce((sum, s) => sum + (budgetPage?.totals[s]?.amount ?? 0), 0);
+  const budgetCount = Object.values(budgetPage?.totals ?? {}).reduce((sum, t) => sum + t.count, 0);
 
   const handleOpenCreate = () => {
     setForm({ ...EMPTY_FORM, companyId: defaultBranchId(branches) });
@@ -410,7 +393,7 @@ export default function BudgetsAdminPage() {
       });
       setIsCreateOpen(false);
       setActionSuccess('Orçamento B2B criado com sucesso!');
-      await loadData();
+      await loadBudgets();
     } catch (err) {
       setActionError(extractErr(err, 'Erro ao criar orçamento B2B.').message);
     } finally {
@@ -424,7 +407,7 @@ export default function BudgetsAdminPage() {
     try {
       await budgetsApi.submitBudget(b.id);
       setActionSuccess(`Orçamento ${b.budgetNumber} submetido para aprovação.`);
-      await loadData();
+      await loadBudgets();
     } catch (err) {
       setActionError(extractErr(err, 'Falha ao submeter orçamento.').message);
     }
@@ -437,7 +420,7 @@ export default function BudgetsAdminPage() {
     try {
       await budgetsApi.approveBudget(b.id);
       setActionSuccess(`Orçamento ${b.budgetNumber} aprovado para faturamento.`);
-      await loadData();
+      await loadBudgets();
     } catch (err) {
       const parsed = extractErr(err, 'Não foi possível aprovar o orçamento.');
       if (parsed.message.toLowerCase().includes('inadimpl')) {
@@ -461,7 +444,7 @@ export default function BudgetsAdminPage() {
       setRejectTarget(null);
       setRejectReason('');
       setActionSuccess(`Orçamento ${rejectTarget.budgetNumber} rejeitado.`);
-      await loadData();
+      await loadBudgets();
     } catch (err) {
       setActionError(extractErr(err, 'Falha ao rejeitar orçamento.').message);
     }
@@ -495,7 +478,7 @@ export default function BudgetsAdminPage() {
         }! Pedido criado: ${updated.invoicedOrderId || 'OK'}`
       );
       setInvoiceTarget(null);
-      await loadData();
+      await loadBudgets();
     } catch (err) {
       setActionError(extractErr(err, 'Falha ao faturar orçamento.').message);
     } finally {
@@ -516,7 +499,7 @@ export default function BudgetsAdminPage() {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <Button variant="outline" size="sm" onClick={loadData}>
+          <Button variant="outline" size="sm" onClick={refresh}>
             <RefreshCw className="w-4 h-4 mr-1.5" />
             Atualizar
           </Button>
@@ -550,6 +533,11 @@ export default function BudgetsAdminPage() {
         </div>
       )}
 
+      <LoadError
+        message={budgetsFailed ? extractErr(budgetsError, 'Não foi possível carregar os orçamentos.').message : null}
+        onRetry={loadBudgets}
+      />
+
       {actionError && (
         <div className="p-3.5 rounded-lg bg-destructive/10 border border-destructive/20 text-destructive text-xs flex items-center justify-between">
           <span>{actionError}</span>
@@ -573,14 +561,14 @@ export default function BudgetsAdminPage() {
         <Card>
           <CardContent className="p-4">
             <span className="text-xs text-muted-foreground">Total de Orçamentos</span>
-            <div className="text-2xl font-bold text-foreground mt-1">{budgetsFailed ? '-' : kpis.totalCount}</div>
+            <div className="text-2xl font-bold text-foreground mt-1">{budgetPage ? budgetCount : '-'}</div>
           </CardContent>
         </Card>
         <Card>
           <CardContent className="p-4">
             <span className="text-xs text-muted-foreground">Em Aprovação / Aprovados</span>
             <div className="text-2xl font-bold text-amber-600 dark:text-amber-400 mt-1">
-              {budgetsFailed ? '-' : formatCurrencyBRL(kpis.pipelineValue)}
+              {budgetPage ? formatCurrencyBRL(totalsOf('AGUARDANDO_APROVACAO', 'APROVADO')) : '-'}
             </div>
           </CardContent>
         </Card>
@@ -588,7 +576,7 @@ export default function BudgetsAdminPage() {
           <CardContent className="p-4">
             <span className="text-xs text-muted-foreground">Faturados a Prazo</span>
             <div className="text-2xl font-bold text-emerald-600 dark:text-emerald-400 mt-1">
-              {budgetsFailed ? '-' : formatCurrencyBRL(kpis.invoicedValue)}
+              {budgetPage ? formatCurrencyBRL(totalsOf('FATURADO')) : '-'}
             </div>
           </CardContent>
         </Card>
@@ -617,6 +605,7 @@ export default function BudgetsAdminPage() {
               </option>
             ))}
           </select>
+          <PeriodFilter value={period} onChange={setPeriod} />
         </CardContent>
       </Card>
 
@@ -624,7 +613,7 @@ export default function BudgetsAdminPage() {
       <Card>
         <CardHeader className="p-5 pb-3">
           <CardTitle className="text-base">Cotações & Vendas a Prazo</CardTitle>
-          <CardDescription>{filteredBudgets.length} orçamento(s) encontrado(s)</CardDescription>
+          <CardDescription>{budgetPage ? budgetPage.totalItems : '-'} orçamento(s) encontrado(s)</CardDescription>
         </CardHeader>
         <CardContent className="p-0">
           <div className="overflow-x-auto">
@@ -642,7 +631,7 @@ export default function BudgetsAdminPage() {
               <tbody className="divide-y divide-border">
                 {isLoading ? (
                   <TableRowsSkeleton rows={6} columns={6} />
-                ) : filteredBudgets.length === 0 ? (
+                ) : budgets.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="px-5 py-12 text-center text-muted-foreground text-xs">
                       {budgetsFailed
@@ -651,7 +640,7 @@ export default function BudgetsAdminPage() {
                     </td>
                   </tr>
                 ) : (
-                  paginatedBudgets.map((b) => (
+                  budgets.map((b) => (
                     <tr key={b.id} className="hover:bg-muted/30">
                       <td className="px-5 py-3.5">
                         <div className="font-mono font-semibold text-primary text-xs">{b.budgetNumber}</div>
@@ -786,15 +775,7 @@ export default function BudgetsAdminPage() {
             </table>
           </div>
         </CardContent>
-        <Pagination
-          page={budgetsPage}
-          totalPages={budgetsTotalPages}
-          totalItems={budgetsTotalItems}
-          pageSize={budgetsPageSize}
-          onPageChange={setBudgetsPage}
-          onPageSizeChange={setBudgetsPageSize}
-          pageSizeOptions={[10, 15, 30, 50]}
-        />
+        <Pagination {...pagination} pageSizeOptions={[10, 15, 30, 50]} />
       </Card>
 
       {/* Modal Novo Orçamento */}
@@ -1037,7 +1018,7 @@ export default function BudgetsAdminPage() {
                 <Label className="text-xs font-bold uppercase text-primary block">
                   Itens do Orçamento ({draftItems.length})
                 </Label>
-                <LoadError message={productsError} onRetry={loadData} />
+                <LoadError message={productsError} onRetry={loadProducts} />
                 <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
                   <div className="sm:col-span-5 space-y-1">
                     <Label className="text-[11px]">Buscar / Selecionar Livro</Label>

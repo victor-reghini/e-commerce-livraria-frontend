@@ -1,12 +1,17 @@
 import { apiClient } from './client';
-import type { CorporateBudget, CreateBudgetRequest, CreditStatus, EmailResult } from '@/types/ecommerce';
+import type { BudgetStatus, CorporateBudget, CreateBudgetRequest, CreditStatus, EmailResult } from '@/types/ecommerce';
+import type { HistoryPage, Period } from '@/types/history';
 
 export const budgetsApi = {
-  async listBudgets(page = 0, size = 50): Promise<CorporateBudget[]> {
-    const response = await apiClient.get<CorporateBudget[]>('/api/v1/budgets', {
-      params: { page, size },
+  async searchBudgets(
+    filter: Period & { query?: string; status?: BudgetStatus },
+    page: number,
+    size: number
+  ): Promise<HistoryPage<CorporateBudget, BudgetStatus>> {
+    const { data } = await apiClient.get<HistoryPage<CorporateBudget, BudgetStatus>>('/api/v1/budgets/search', {
+      params: { ...filter, page, size },
     });
-    return response.data;
+    return data;
   },
 
   async getBudget(id: string): Promise<CorporateBudget> {

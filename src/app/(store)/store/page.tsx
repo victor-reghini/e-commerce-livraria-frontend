@@ -84,11 +84,9 @@ function StoreCatalogContent() {
   const fetchCatalog = async (query: string, categoryId: string) => {
     setIsLoading(true);
     try {
-      const list = await ecommerceApi.listStoreProducts({
+      const list = await ecommerceApi.listAllStoreProducts({
         query,
         categoryId: categoryId || undefined,
-        page: 0,
-        size: 500,
       });
       setProducts(Array.isArray(list) ? list : []);
       setCatalogFailed(false);

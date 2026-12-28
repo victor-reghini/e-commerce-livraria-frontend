@@ -2,29 +2,33 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { useAuthStore } from '@/lib/stores/authStore';
 import { useTenantStore } from '@/lib/stores/tenantStore';
 import { EmailResultDialog } from '@/components/orders/EmailResultDialog';
 import { printAddressLabel } from '@/lib/utils/addressLabel';
-import { canOperateBranch } from '@/lib/utils/branches';
 import { ecommerceApi } from '@/lib/api/ecommerce';
 import { budgetsApi } from '@/lib/api/budgets';
-import { fairEventsApi } from '@/lib/api/events';
-import { posApi } from '@/lib/api/pos';
-import { authApi } from '@/lib/api/auth';
 import { fiscalApi } from '@/lib/api/fiscal';
+import { salesHistoryApi } from '@/lib/api/salesHistory';
+import { useDebounced, useServerPage } from '@/lib/hooks/useServerPage';
+import { apiErrorMessage } from '@/lib/utils/apiError';
 import { datePlusDays, formatCurrencyBRL, formatDate } from '@/lib/utils/formatters';
-import type { CorporateBudget, EmailResult, Order, OrderPayment } from '@/types/ecommerce';
-import type { FairEventDetail } from '@/types/events';
-import type { PosSale } from '@/types/pos';
+import type { CorporateBudget, EmailResult, Order } from '@/types/ecommerce';
 import type { FiscalInvoice } from '@/types/fiscal';
+import type {
+  FinancialPaymentStatus,
+  OrderChannelType,
+  Period,
+  SalesHistoryItem,
+  ShippingLifecycleStatus,
+} from '@/types/history';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { trackLoadFailures } from '@/lib/utils/loadFailures';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Pagination, usePagination } from '@/components/ui/pagination';
+import { LoadError } from '@/components/ui/load-error';
+import { Pagination } from '@/components/ui/pagination';
+import { PeriodFilter } from '@/components/ui/period-filter';
 import { TableCardSkeleton } from '@/components/ui/skeleton';
 import {
   AlertTriangle,
@@ -53,26 +57,6 @@ import {
   X,
 } from 'lucide-react';
 
-type OrderChannelType = 'ONLINE' | 'BALCAO' | 'EVENTO_FEIRA' | 'REPRESENTANTE_COMERCIAL';
-
-type ShippingLifecycleStatus =
-  | 'ORCAMENTO'
-  | 'AGUARDANDO_APROVACAO'
-  | 'APROVADO_A_FATURAR'
-  | 'AGUARDANDO_ENVIO'
-  | 'ENVIADO'
-  | 'ENTREGUE'
-  | 'RETIRADO_BALCAO'
-  | 'ENTREGUE_EVENTO'
-  | 'CANCELADO';
-
-type FinancialPaymentStatus =
-  | 'AGUARDANDO_FATURAMENTO'
-  | 'PENDENTE'
-  | 'VENCIDO'
-  | 'PAGO'
-  | 'CANCELADO';
-
 interface UnifiedOrderRecord {
   uid: string;
   channel: OrderChannelType;
@@ -96,8 +80,8 @@ interface UnifiedOrderRecord {
   }>;
   orderRef?: Order;
   budgetRef?: CorporateBudget;
-  posSaleRef?: PosSale;
-  eventRef?: { id: string; name: string; code: string };
+  isEventSale?: boolean;
+  invoice?: FiscalInvoice | null;
 }
 
 const CHANNEL_LABELS: Record<OrderChannelType, string> = {
@@ -234,74 +218,137 @@ function getPaymentBadge(status: FinancialPaymentStatus) {
   }
 }
 
-function resolveOrderPaymentState(order: Order): {
-  status: FinancialPaymentStatus;
-  dueDate?: string | null;
-  primaryPayment?: OrderPayment;
-  methodLabel: string;
-} {
-  const primary = order.payments?.[0];
-  if (order.status === 'CANCELADO') {
-    return {
-      status: 'CANCELADO',
-      dueDate: primary?.boletoDueDate,
-      primaryPayment: primary,
-      methodLabel: primary?.paymentMethod || '-',
-    };
-  }
-  const hasPaid =
-    order.status === 'PAGO' ||
-    Boolean(order.paidAt) ||
-    (order.payments || []).some((p) => p.status === 'PAGO');
-  if (hasPaid) {
-    return {
-      status: 'PAGO',
-      dueDate: primary?.boletoDueDate,
-      primaryPayment: primary,
-      methodLabel: primary?.paymentMethod || 'Confirmado',
-    };
-  }
-  const dueStr = primary?.boletoDueDate;
-  if (dueStr) {
-    const dueMs = new Date(`${dueStr.slice(0, 10)}T23:59:59`).getTime();
-    if (!Number.isNaN(dueMs) && dueMs < Date.now()) {
-      return {
-        status: 'VENCIDO',
-        dueDate: dueStr,
-        primaryPayment: primary,
-        methodLabel: primary?.paymentMethod || 'BOLETO',
-      };
-    }
-  }
-  return {
-    status: 'PENDENTE',
-    dueDate: dueStr,
-    primaryPayment: primary,
-    methodLabel: primary?.paymentMethod || 'Aguardando pagamento',
+/** Canal e situações vêm do servidor, que aplica a mesma regra aos filtros e aos totais. */
+function toRecord(item: SalesHistoryItem): UnifiedOrderRecord | null {
+  const { order, budget, sale } = item;
+  const status = {
+    channel: item.channel,
+    shippingStatus: item.shippingStatus,
+    paymentStatus: item.paymentStatus,
+    dueDate: item.dueDate,
   };
-}
 
-function resolveOrderShippingState(order: Order): ShippingLifecycleStatus {
-  switch (order.status) {
-    case 'ENTREGUE':
-      return 'ENTREGUE';
-    case 'ENVIADO':
-      return 'ENVIADO';
-    case 'CANCELADO':
-      return 'CANCELADO';
-    default:
-      return 'AGUARDANDO_ENVIO';
+  if (item.kind === 'PEDIDO' && order) {
+    const commercial = item.channel === 'REPRESENTANTE_COMERCIAL';
+    const fallbackMethod =
+      item.paymentStatus === 'CANCELADO' ? '-' : item.paymentStatus === 'PAGO' ? 'Confirmado' : 'Aguardando pagamento';
+    return {
+      ...status,
+      uid: `order-${order.id}`,
+      code: budget ? `${order.orderNumber} (${budget.budgetNumber})` : order.orderNumber,
+      createdAt: order.createdAt,
+      customerName: order.customerName,
+      customerSubtitle: order.customerEmail || order.customerDocument,
+      totalAmount: order.totalAmount,
+      paymentMethodLabel: order.payments?.[0]?.paymentMethod || fallbackMethod,
+      trackingCode: order.trackingCode,
+      sourceLabel: commercial
+        ? order.orderType === 'CONSIGNADA'
+          ? 'Venda consignada'
+          : 'Venda a prazo'
+        : order.orderType === 'DOACAO'
+          ? 'Doação'
+          : order.shippingService || 'Loja Virtual',
+      itemsSummary: (order.items || []).map((it) => ({
+        title: it.productTitle,
+        skuCode: it.skuCode,
+        quantity: it.quantity,
+        unitPrice: it.unitPrice,
+        total: it.total,
+      })),
+      orderRef: order,
+      budgetRef: budget ?? undefined,
+      invoice: item.invoice,
+    };
   }
+
+  if (item.kind === 'ORCAMENTO' && budget) {
+    return {
+      ...status,
+      uid: `budget-${budget.id}`,
+      code: budget.budgetNumber,
+      createdAt: budget.createdAt,
+      customerName: budget.corporateName,
+      customerSubtitle: `${budget.contactName} • ${budget.contactEmail}`,
+      totalAmount: budget.totalAmount,
+      paymentMethodLabel: `A prazo (${budget.paymentTermsDays || 30}d)`,
+      sourceLabel:
+        budget.saleType === 'CONSIGNADA' ? 'Orçamento de venda consignada' : 'Orçamento de venda a prazo',
+      itemsSummary: (budget.items || []).map((it) => ({
+        title: it.productTitle,
+        skuCode: it.skuCode,
+        quantity: it.quantity,
+        unitPrice: it.unitPrice,
+        total: it.total,
+      })),
+      budgetRef: budget,
+    };
+  }
+
+  if (item.kind === 'VENDA_PDV' && sale) {
+    const isEventSale = item.channel === 'EVENTO_FEIRA';
+    const place = (isEventSale ? item.eventName : item.companyName) || '';
+    return {
+      ...status,
+      uid: `pos-sale-${sale.id}`,
+      code: sale.saleNumber,
+      createdAt: sale.createdAt,
+      customerName: sale.customerName || (isEventSale ? 'Cliente no Evento' : 'Consumidor Balcão'),
+      customerSubtitle: sale.customerCpfCnpj || place,
+      totalAmount: sale.total,
+      paymentMethodLabel: (sale.payments || []).map((p) => p.paymentMethod).join(' + ') || 'PDV',
+      sourceLabel: isEventSale ? `${place} (${item.companyCode})` : place,
+      itemsSummary: (sale.items || []).map((it) => ({
+        title: it.title,
+        skuCode: it.skuCode,
+        quantity: it.quantity,
+        unitPrice: it.unitPrice,
+        total: it.subtotal,
+      })),
+      isEventSale,
+    };
+  }
+
+  // Excluído entre a busca e a leitura do registro
+  return null;
 }
 
 export default function UnifiedOrdersAdminPage() {
-  const [records, setRecords] = useState<UnifiedOrderRecord[]>([]);
-  const [invoices, setInvoices] = useState<FiscalInvoice[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
   const [channelFilter, setChannelFilter] = useState<'ALL' | OrderChannelType>('ALL');
   const [shippingFilter, setShippingFilter] = useState<'ALL' | ShippingLifecycleStatus>('ALL');
   const [paymentFilter, setPaymentFilter] = useState<'ALL' | FinancialPaymentStatus>('ALL');
   const [searchTerm, setSearchTerm] = useState('');
+  const [period, setPeriod] = useState<Period>({});
+  const searchText = useDebounced(searchTerm.trim());
+
+  const fetchHistory = useCallback(
+    (page: number, size: number) =>
+      salesHistoryApi.search(
+        {
+          ...period,
+          channel: channelFilter === 'ALL' ? undefined : channelFilter,
+          shippingStatus: shippingFilter === 'ALL' ? undefined : shippingFilter,
+          paymentStatus: paymentFilter === 'ALL' ? undefined : paymentFilter,
+          query: searchText || undefined,
+        },
+        page,
+        size
+      ),
+    [period, channelFilter, shippingFilter, paymentFilter, searchText]
+  );
+  const {
+    data: historyPage,
+    error: historyError,
+    isLoading,
+    reload: loadAll,
+    pagination,
+  } = useServerPage(fetchHistory);
+  const records = useMemo(
+    () => (historyPage?.items ?? []).map(toRecord).filter((r): r is UnifiedOrderRecord => r !== null),
+    [historyPage]
+  );
+  const stats = historyPage?.summary;
+
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(
     null
   );
@@ -344,297 +391,12 @@ export default function UnifiedOrdersAdminPage() {
   const [busyUid, setBusyUid] = useState<string | null>(null);
   const [emittingNfeOrderId, setEmittingNfeOrderId] = useState<string | null>(null);
 
-  const [loadError, setLoadError] = useState<string | null>(null);
-
-  const loadAll = useCallback(async () => {
-    setIsLoading(true);
-    const { orElse, message } = trackLoadFailures();
-    try {
-      const [orderList, budgetList, eventSummaries, companyList, invoiceList] = await Promise.all([
-        orElse('pedidos da loja', ecommerceApi.listOrders(0, 200), [] as Order[]),
-        orElse('orçamentos', budgetsApi.listBudgets(0, 100), [] as CorporateBudget[]),
-        orElse('vendas dos eventos', fairEventsApi.listEvents(), []),
-        orElse('vendas do balcão', authApi.getCompanies(), []),
-        orElse('notas fiscais', fiscalApi.listInvoices(0, 100), [] as FiscalInvoice[]),
-      ]);
-
-      const safeOrders = Array.isArray(orderList) ? orderList : [];
-      const safeBudgets = Array.isArray(budgetList) ? budgetList : [];
-      const safeEvents = Array.isArray(eventSummaries) ? eventSummaries : [];
-      const safeCompanies = Array.isArray(companyList) ? companyList : [];
-      setInvoices(Array.isArray(invoiceList) ? invoiceList : []);
-
-      // Load event details in parallel to collect all fair event sales
-      const eventDetails = await Promise.all(
-        safeEvents.map((ev) => orElse('vendas dos eventos', fairEventsApi.getEventDetail(ev.id), null))
-      );
-
-      const eventCompanyIds = new Set<string>(safeEvents.map((e) => e.companyId));
-      const eventSaleNumbers = new Set<string>();
-      const eventSaleIds = new Set<string>();
-      const unified: UnifiedOrderRecord[] = [];
-
-      // Map budgets by invoicedOrderId to correlate Commercial Rep orders cleanly
-      const budgetByOrderId = new Map<string, CorporateBudget>();
-      for (const b of safeBudgets) {
-        if (b.invoicedOrderId) {
-          budgetByOrderId.set(b.invoicedOrderId, b);
-        }
-      }
-
-      // 1. Orders (Online + Representante Comercial faturados)
-      for (const order of safeOrders) {
-        const linkedBudget = budgetByOrderId.get(order.id);
-        const isCommercialRep =
-          Boolean(linkedBudget) ||
-          order.orderNumber.startsWith('PED-FAT-') ||
-          order.status === 'FATURADO_A_PRAZO' ||
-          (order.payments || []).some((p) => p.paymentMethod === 'FATURAMENTO_A_PRAZO');
-
-        const payState = resolveOrderPaymentState(order);
-        const shipState = resolveOrderShippingState(order);
-
-        unified.push({
-          uid: `order-${order.id}`,
-          channel: isCommercialRep ? 'REPRESENTANTE_COMERCIAL' : 'ONLINE',
-          code: linkedBudget
-            ? `${order.orderNumber} (${linkedBudget.budgetNumber})`
-            : order.orderNumber,
-          createdAt: order.createdAt,
-          customerName: order.customerName,
-          customerSubtitle: order.customerEmail || order.customerDocument,
-          totalAmount: order.totalAmount,
-          shippingStatus: shipState,
-          paymentStatus: payState.status,
-          paymentMethodLabel: payState.methodLabel,
-          dueDate: payState.dueDate,
-          trackingCode: order.trackingCode,
-          sourceLabel: isCommercialRep
-            ? order.orderType === 'CONSIGNADA'
-              ? 'Venda consignada'
-              : 'Venda a prazo'
-            : order.orderType === 'DOACAO'
-              ? 'Doação'
-              : order.shippingService || 'Loja Virtual',
-          itemsSummary: (order.items || []).map((it) => ({
-            title: it.productTitle,
-            skuCode: it.skuCode,
-            quantity: it.quantity,
-            unitPrice: it.unitPrice,
-            total: it.total,
-          })),
-          orderRef: order,
-          budgetRef: linkedBudget,
-        });
-      }
-
-      // 2. Budgets not yet converted into orders in safeOrders (Orçamento / Aprovação / Rejeitado)
-      const loadedOrderIds = new Set(safeOrders.map((o) => o.id));
-      for (const b of safeBudgets) {
-        if (b.invoicedOrderId && loadedOrderIds.has(b.invoicedOrderId)) {
-          continue;
-        }
-        let shipStatus: ShippingLifecycleStatus = 'ORCAMENTO';
-        let payStatus: FinancialPaymentStatus = 'AGUARDANDO_FATURAMENTO';
-        if (b.status === 'AGUARDANDO_APROVACAO') shipStatus = 'AGUARDANDO_APROVACAO';
-        else if (b.status === 'APROVADO') shipStatus = 'APROVADO_A_FATURAR';
-        else if (b.status === 'REJEITADO' || b.status === 'CANCELADO') {
-          shipStatus = 'CANCELADO';
-          payStatus = 'CANCELADO';
-        }
-
-        unified.push({
-          uid: `budget-${b.id}`,
-          channel: 'REPRESENTANTE_COMERCIAL',
-          code: b.budgetNumber,
-          createdAt: b.createdAt,
-          customerName: b.corporateName,
-          customerSubtitle: `${b.contactName} • ${b.contactEmail}`,
-          totalAmount: b.totalAmount,
-          shippingStatus: shipStatus,
-          paymentStatus: payStatus,
-          paymentMethodLabel: `A prazo (${b.paymentTermsDays || 30}d)`,
-          dueDate: b.dueDate,
-          sourceLabel: b.saleType === 'CONSIGNADA' ? 'Orçamento de venda consignada' : 'Orçamento de venda a prazo',
-          itemsSummary: (b.items || []).map((it) => ({
-            title: it.productTitle,
-            skuCode: it.skuCode,
-            quantity: it.quantity,
-            unitPrice: it.unitPrice,
-            total: it.total,
-          })),
-          budgetRef: b,
-        });
-      }
-
-      // 3. Fair / Event sales
-      for (const evDetail of eventDetails) {
-        if (!evDetail) continue;
-        for (const sale of evDetail.sales || []) {
-          eventSaleIds.add(sale.id);
-          eventSaleNumbers.add(sale.saleNumber);
-          const isCanceled = sale.status === 'CANCELADA';
-          const methods = (sale.payments || []).map((p) => p.paymentMethod).join(' + ') || 'PDV';
-          unified.push({
-            uid: `event-sale-${sale.id}`,
-            channel: 'EVENTO_FEIRA',
-            code: sale.saleNumber,
-            createdAt: sale.createdAt,
-            customerName: sale.customerName || 'Cliente no Evento',
-            customerSubtitle: sale.customerCpfCnpj || evDetail.name,
-            totalAmount: sale.total,
-            shippingStatus: isCanceled ? 'CANCELADO' : 'ENTREGUE_EVENTO',
-            paymentStatus: isCanceled ? 'CANCELADO' : 'PAGO',
-            paymentMethodLabel: methods,
-            sourceLabel: `${evDetail.name} (${evDetail.companyCode})`,
-            itemsSummary: (sale.items || []).map((it) => ({
-              title: it.title,
-              skuCode: it.skuCode,
-              quantity: it.quantity,
-              unitPrice: it.unitPrice,
-              total: it.subtotal,
-            })),
-            eventRef: { id: evDetail.id, name: evDetail.name, code: evDetail.companyCode },
-          });
-        }
-      }
-
-      // 4. Counter POS sales (filiais físicas fora de stands de evento)
-      const storeCompanies = safeCompanies.filter(
-        (c) => !eventCompanyIds.has(c.id) && canOperateBranch(useAuthStore.getState().user, c.id)
-      );
-      const posLists = await Promise.all(
-        storeCompanies.map((comp) =>
-          orElse(
-            'vendas do balcão',
-            posApi.listSales({ companyId: comp.id, page: 0, size: 100 }),
-            [] as PosSale[]
-          )
-        )
-      );
-      for (let i = 0; i < storeCompanies.length; i += 1) {
-        const comp = storeCompanies[i];
-        const sales = Array.isArray(posLists[i]) ? posLists[i] : [];
-        for (const sale of sales) {
-          if (eventSaleIds.has(sale.id) || eventSaleNumbers.has(sale.saleNumber)) continue;
-          const isCanceled = sale.status === 'CANCELADA';
-          const methods = (sale.payments || []).map((p) => p.paymentMethod).join(' + ') || 'PDV';
-          unified.push({
-            uid: `pos-sale-${sale.id}`,
-            channel: 'BALCAO',
-            code: sale.saleNumber,
-            createdAt: sale.createdAt,
-            customerName: sale.customerName || 'Consumidor Balcão',
-            customerSubtitle: sale.customerCpfCnpj || comp.name,
-            totalAmount: sale.total,
-            shippingStatus: isCanceled ? 'CANCELADO' : 'RETIRADO_BALCAO',
-            paymentStatus: isCanceled ? 'CANCELADO' : 'PAGO',
-            paymentMethodLabel: methods,
-            sourceLabel: comp.name,
-            itemsSummary: (sale.items || []).map((it) => ({
-              title: it.title,
-              skuCode: it.skuCode,
-              quantity: it.quantity,
-              unitPrice: it.unitPrice,
-              total: it.subtotal,
-            })),
-            posSaleRef: sale,
-          });
-        }
-      }
-
-      unified.sort(
-        (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-      );
-      setRecords(unified);
-    } finally {
-      setLoadError(message('A lista e os totais abaixo estão incompletos.'));
-      setIsLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    loadAll();
-  }, [loadAll]);
-
-  const invoiceByOrderId = useMemo(() => {
-    const map = new Map<string, FiscalInvoice>();
-    for (const inv of invoices) {
-      if (inv.orderId && inv.status !== 'CANCELADA') {
-        map.set(inv.orderId, inv);
-      }
-    }
-    return map;
-  }, [invoices]);
-
   const detailRecord = useMemo(
     () => (detailUid ? records.find((r) => r.uid === detailUid) || null : null),
     [records, detailUid]
   );
 
-  const stats = useMemo(() => {
-    const channelCounts: Record<OrderChannelType, number> = {
-      ONLINE: 0,
-      BALCAO: 0,
-      EVENTO_FEIRA: 0,
-      REPRESENTANTE_COMERCIAL: 0,
-    };
-    let pendingLogistics = 0;
-    let pendingPayments = 0;
-    let paidRevenue = 0;
-
-    for (const r of records) {
-      channelCounts[r.channel] += 1;
-      if (
-        r.shippingStatus === 'AGUARDANDO_ENVIO' ||
-        r.shippingStatus === 'AGUARDANDO_APROVACAO' ||
-        r.shippingStatus === 'APROVADO_A_FATURAR'
-      ) {
-        pendingLogistics += 1;
-      }
-      if (r.paymentStatus === 'PENDENTE' || r.paymentStatus === 'VENCIDO') {
-        pendingPayments += 1;
-      }
-      if (r.paymentStatus === 'PAGO') {
-        paidRevenue += r.totalAmount || 0;
-      }
-    }
-
-    return {
-      total: records.length,
-      channelCounts,
-      pendingLogistics,
-      pendingPayments,
-      paidRevenue,
-    };
-  }, [records]);
-
-  const filteredRecords = useMemo(() => {
-    const q = searchTerm.trim().toLowerCase();
-    return records.filter((r) => {
-      if (channelFilter !== 'ALL' && r.channel !== channelFilter) return false;
-      if (shippingFilter !== 'ALL' && r.shippingStatus !== shippingFilter) return false;
-      if (paymentFilter !== 'ALL' && r.paymentStatus !== paymentFilter) return false;
-      if (!q) return true;
-      return (
-        r.code.toLowerCase().includes(q) ||
-        r.customerName.toLowerCase().includes(q) ||
-        r.customerSubtitle.toLowerCase().includes(q) ||
-        (r.sourceLabel || '').toLowerCase().includes(q) ||
-        (r.trackingCode || '').toLowerCase().includes(q)
-      );
-    });
-  }, [records, channelFilter, shippingFilter, paymentFilter, searchTerm]);
-
-  const {
-    page: ordersPage,
-    setPage: setOrdersPage,
-    pageSize: ordersPageSize,
-    setPageSize: setOrdersPageSize,
-    totalItems: ordersTotalItems,
-    totalPages: ordersTotalPages,
-    paginatedItems: paginatedOrders,
-  } = usePagination(filteredRecords, 20);
+  const channelCount = (channel: OrderChannelType) => stats?.channelCounts[channel] ?? '-';
 
   const openBoletoForBudget = (b: CorporateBudget) => {
     const days = b.paymentTermsDays && b.paymentTermsDays > 0 ? b.paymentTermsDays : 30;
@@ -855,11 +617,11 @@ export default function UnifiedOrdersAdminPage() {
     setFeedback(null);
     try {
       const created = await fiscalApi.emitNfeForOrder(order.id, { series: 1 });
-      setInvoices((prev) => [created, ...prev]);
       setFeedback({
         type: 'success',
         text: `NF-e #${created.invoiceNumber} emitida para ${order.orderNumber}.`,
       });
+      await loadAll();
     } catch (err: unknown) {
       const msg =
         (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
@@ -909,11 +671,14 @@ export default function UnifiedOrdersAdminPage() {
         </div>
       </div>
 
-      {loadError && (
-        <p role="alert" className="p-3 rounded-lg border border-destructive/30 bg-destructive/10 text-xs text-destructive">
-          {loadError}
-        </p>
-      )}
+      <LoadError
+        message={
+          historyError
+            ? `${apiErrorMessage(historyError, 'Não foi possível carregar os pedidos.')} A lista e os totais não valem.`
+            : null
+        }
+        onRetry={loadAll}
+      />
 
       {feedback && (
         <div
@@ -942,11 +707,10 @@ export default function UnifiedOrdersAdminPage() {
         <Card>
           <CardContent className="p-4">
             <span className="text-xs text-muted-foreground">Total Consolidado</span>
-            <div className="text-2xl font-extrabold text-foreground mt-1">{stats.total}</div>
+            <div className="text-2xl font-extrabold text-foreground mt-1">{stats?.total ?? '-'}</div>
             <span className="text-[11px] text-muted-foreground">
-              {stats.channelCounts.ONLINE} Online • {stats.channelCounts.BALCAO} Balcão •{' '}
-              {stats.channelCounts.EVENTO_FEIRA} Evento •{' '}
-              {stats.channelCounts.REPRESENTANTE_COMERCIAL} Rep.
+              {channelCount('ONLINE')} Online • {channelCount('BALCAO')} Balcão •{' '}
+              {channelCount('EVENTO_FEIRA')} Evento • {channelCount('REPRESENTANTE_COMERCIAL')} Rep.
             </span>
           </CardContent>
         </Card>
@@ -954,7 +718,7 @@ export default function UnifiedOrdersAdminPage() {
           <CardContent className="p-4">
             <span className="text-xs text-muted-foreground">Aguardando Envio / Fluxo</span>
             <div className="text-2xl font-extrabold text-blue-600 dark:text-blue-400 mt-1">
-              {stats.pendingLogistics}
+              {stats?.pendingShipping ?? '-'}
             </div>
             <span className="text-[11px] text-muted-foreground">
               Separação, aprovação ou despacho
@@ -965,7 +729,7 @@ export default function UnifiedOrdersAdminPage() {
           <CardContent className="p-4">
             <span className="text-xs text-muted-foreground">Pagamentos Pendentes</span>
             <div className="text-2xl font-extrabold text-amber-600 dark:text-amber-400 mt-1">
-              {stats.pendingPayments}
+              {stats?.pendingPayments ?? '-'}
             </div>
             <span className="text-[11px] text-muted-foreground">
               Boletos a prazo, PIX ou aguardando
@@ -976,7 +740,7 @@ export default function UnifiedOrdersAdminPage() {
           <CardContent className="p-4">
             <span className="text-xs text-muted-foreground">Receita Paga Confirmada</span>
             <div className="text-2xl font-extrabold text-emerald-600 dark:text-emerald-400 mt-1">
-              {formatCurrencyBRL(stats.paidRevenue)}
+              {stats ? formatCurrencyBRL(stats.paidRevenue) : '-'}
             </div>
             <span className="text-[11px] text-muted-foreground">
               Pedidos e vendas quitados
@@ -995,7 +759,7 @@ export default function UnifiedOrdersAdminPage() {
               className="h-8 text-xs"
               onClick={() => setChannelFilter('ALL')}
             >
-              Todos ({stats.total})
+              Todos ({stats?.total ?? '-'})
             </Button>
             {(['ONLINE', 'BALCAO', 'EVENTO_FEIRA', 'REPRESENTANTE_COMERCIAL'] as const).map(
               (ch) => (
@@ -1006,10 +770,17 @@ export default function UnifiedOrdersAdminPage() {
                   className="h-8 text-xs"
                   onClick={() => setChannelFilter(ch)}
                 >
-                  {CHANNEL_LABELS[ch]} ({stats.channelCounts[ch]})
+                  {CHANNEL_LABELS[ch]} ({channelCount(ch)})
                 </Button>
               )
             )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <PeriodFilter value={period} onChange={setPeriod} />
+            <span className="text-[11px] text-muted-foreground">
+              Os totais acima consideram só o período. A lista também segue os outros filtros.
+            </span>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
@@ -1063,9 +834,11 @@ export default function UnifiedOrdersAdminPage() {
         <CardContent className="p-0 overflow-x-auto">
           {isLoading ? (
             <TableCardSkeleton rows={8} columns={7} />
-          ) : filteredRecords.length === 0 ? (
+          ) : records.length === 0 ? (
             <div className="p-12 text-center text-xs text-muted-foreground">
-              Nenhum pedido encontrado para os filtros aplicados.
+              {historyError
+                ? 'Os pedidos não foram carregados.'
+                : 'Nenhum pedido encontrado para os filtros aplicados.'}
             </div>
           ) : (
             <table className="w-full text-left border-collapse text-xs">
@@ -1081,10 +854,10 @@ export default function UnifiedOrdersAdminPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {paginatedOrders.map((rec) => {
+                {records.map((rec) => {
                   const ord = rec.orderRef;
                   const bud = rec.budgetRef;
-                  const inv = ord ? invoiceByOrderId.get(ord.id) : undefined;
+                  const inv = rec.invoice;
                   const isBusy = busyUid === rec.uid;
 
                   const canShip =
@@ -1273,7 +1046,7 @@ export default function UnifiedOrdersAdminPage() {
                             </Button>
                           )}
 
-                          {rec.eventRef && (
+                          {rec.isEventSale && (
                             <Link href="/admin/events">
                               <Button size="sm" variant="ghost" className="h-7 px-2 text-[11px]">
                                 Ver Evento
@@ -1289,15 +1062,7 @@ export default function UnifiedOrdersAdminPage() {
             </table>
           )}
         </CardContent>
-        <Pagination
-          page={ordersPage}
-          totalPages={ordersTotalPages}
-          totalItems={ordersTotalItems}
-          pageSize={ordersPageSize}
-          onPageChange={setOrdersPage}
-          onPageSizeChange={setOrdersPageSize}
-          pageSizeOptions={[10, 20, 50, 100]}
-        />
+        <Pagination {...pagination} pageSizeOptions={[10, 20, 50, 100]} />
       </Card>
 
       {/* Unified Detail Modal */}
@@ -1528,7 +1293,7 @@ export default function UnifiedOrdersAdminPage() {
               {detailRecord.orderRef && (
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border">
                   <div className="flex flex-wrap gap-2">
-                    {!invoiceByOrderId.get(detailRecord.orderRef.id) &&
+                    {!detailRecord.invoice &&
                       detailRecord.orderRef.status !== 'CANCELADO' && (
                         <Button
                           size="sm"
