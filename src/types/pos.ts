@@ -7,7 +7,7 @@ export type PaymentMethod =
 
 export type ShiftStatus = 'ABERTO' | 'FECHADO';
 
-export type CashMovementType = 'ABERTURA' | 'SUPRIMENTO' | 'SANGRIA' | 'VENDA' | 'FECHAMENTO';
+export type CashMovementType = 'SUPRIMENTO' | 'SANGRIA' | 'VENDA' | 'ESTORNO';
 
 export type SaleStatus = 'CONCLUIDA' | 'CANCELADA';
 
@@ -33,7 +33,8 @@ export interface CashShift {
   shiftNumber: string;
   status: ShiftStatus;
   openingBalance: number;
-  expectedBalance: number;
+  /** Só vem depois do fechamento: a contagem é às cegas. */
+  expectedBalance?: number | null;
   actualBalance?: number | null;
   divergence?: number | null;
   notes?: string | null;
