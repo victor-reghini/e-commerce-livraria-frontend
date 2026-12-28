@@ -16,6 +16,7 @@ import {
 } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import {
+  BadgePercent,
   Layers,
   Boxes,
   CalendarCheck,
@@ -108,6 +109,12 @@ export default function AdminDashboardPage() {
       description: 'Gestão de títulos, capas, e-books, kits fiscais e importação XLSX/CSV.',
       href: '/admin/catalog',
       icon: Layers,
+    },
+    {
+      title: 'Central de Promoções',
+      description: 'Preço Promocional em tabela, em lote ou por planilha, com início e fim opcionais.',
+      href: '/admin/promotions',
+      icon: BadgePercent,
     },
     {
       title: 'Banners da Loja',

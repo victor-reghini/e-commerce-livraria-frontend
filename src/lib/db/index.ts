@@ -11,7 +11,12 @@ export interface LocalCatalogItem {
   isbn?: string;
   price: number;
   catalogPrice?: number;
+  /** Preço Promocional em vigor hoje. */
   promotionalPrice?: number;
+  /** Promoção cadastrada, mesmo agendada: o preço do dia é recalculado sem internet (ver withPriceOfDay). */
+  registeredPromotionalPrice?: number;
+  promotionStartsOn?: string;
+  promotionEndsOn?: string;
   eventPrice?: number;
   isEventPrice?: boolean;
   promoSource?: 'EVENT' | 'SITE';

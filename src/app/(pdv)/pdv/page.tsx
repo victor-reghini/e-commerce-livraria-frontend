@@ -9,6 +9,7 @@ import { posApi } from '@/lib/api/pos';
 import { pdvDb, type LocalCatalogItem, type LocalOfflineSale } from '@/lib/db';
 import { canOperateBranch } from '@/lib/utils/branches';
 import { getEventPriceMap } from '@/lib/utils/eventPricing';
+import { storeToday, withPriceOfDay } from '@/lib/utils/promotion';
 import type { Company } from '@/types/stock';
 import type { CashShift, PosSale } from '@/types/pos';
 import { PdvTerminalTab } from '@/components/pdv/PdvTerminalTab';
@@ -99,22 +100,9 @@ function PdvWorkspaceContent() {
         pdvDb.offlineSales.orderBy('createdAt').reverse().toArray(),
       ]);
       const localPrices = compId ? await getEventPriceMap(compId) : {};
-      const merged = allCat.map((item) => {
-        const localOverride = localPrices[item.id];
-        const baseCatalogPrice = item.catalogPrice ?? item.price;
-        if (localOverride !== undefined) {
-          return {
-            ...item,
-            catalogPrice: baseCatalogPrice,
-            eventPrice: localOverride,
-            price: localOverride,
-            isEventPrice: localOverride !== baseCatalogPrice,
-            promoSource:
-              localOverride !== baseCatalogPrice ? ('EVENT' as const) : undefined,
-          };
-        }
-        return item;
-      });
+      const merged = allCat.map((item) =>
+        withPriceOfDay({ ...item, eventPrice: localPrices[item.id] ?? item.eventPrice })
+      );
       merged.sort((a, b) => b.stock - a.stock || a.title.localeCompare(b.title, 'pt-BR'));
       setCatalogItems(merged);
       setOfflineSales(
@@ -170,39 +158,8 @@ function PdvWorkspaceContent() {
         const localEventPrices = await getEventPriceMap(compId);
         const nowIso = res.synchronizedAt || new Date().toISOString();
 
-        const rows: LocalCatalogItem[] = (res.items || []).map((item) => {
-          const catalogPrice = item.catalogPrice ?? item.price;
-          const sitePromo =
-            item.promotionalPrice !== undefined &&
-            item.promotionalPrice !== null &&
-            item.promotionalPrice > 0 &&
-            item.promotionalPrice < catalogPrice
-              ? item.promotionalPrice
-              : undefined;
-          const localOverride = localEventPrices[item.skuId];
-          const backendEventPrice =
-            item.eventPrice !== undefined && item.eventPrice !== null
-              ? item.eventPrice
-              : undefined;
-          const effectiveEventPrice =
-            localOverride !== undefined ? localOverride : backendEventPrice;
-
-          let finalPrice = catalogPrice;
-          let isEventPrice = false;
-          let promoSource: 'EVENT' | 'SITE' | undefined;
-
-          if (effectiveEventPrice !== undefined) {
-            finalPrice = effectiveEventPrice;
-            isEventPrice = effectiveEventPrice !== catalogPrice;
-            if (effectiveEventPrice !== catalogPrice) {
-              promoSource = 'EVENT';
-            }
-          } else if (sitePromo !== undefined) {
-            finalPrice = sitePromo;
-            promoSource = 'SITE';
-          }
-
-          return {
+        const rows: LocalCatalogItem[] = (res.items || []).map((item) =>
+          withPriceOfDay({
             id: item.skuId,
             companyId: compId,
             productId: item.productId,
@@ -210,17 +167,18 @@ function PdvWorkspaceContent() {
             sku: item.skuCode,
             ean: item.barcode || undefined,
             isbn: item.isbn || undefined,
-            price: finalPrice,
-            catalogPrice,
-            promotionalPrice: sitePromo,
-            eventPrice: effectiveEventPrice,
-            isEventPrice,
-            promoSource,
+            price: item.price,
+            catalogPrice: item.catalogPrice ?? item.price,
+            // Uma API ainda sem o período da promoção só informa a que está em vigor
+            registeredPromotionalPrice: item.registeredPromotionalPrice ?? item.promotionalPrice ?? undefined,
+            promotionStartsOn: item.promotionStartsOn || undefined,
+            promotionEndsOn: item.promotionEndsOn || undefined,
+            eventPrice: localEventPrices[item.skuId] ?? item.eventPrice ?? undefined,
             stock: item.availableStock,
             coverUrl: item.coverUrl || undefined,
             updatedAt: nowIso,
-          };
-        });
+          })
+        );
 
         await pdvDb.transaction('rw', pdvDb.catalog, async () => {
           const stale = await pdvDb.catalog.where('companyId').equals(compId).primaryKeys();
@@ -327,6 +285,17 @@ function PdvWorkspaceContent() {
     syncCatalogForCompany(selectedCompanyId);
     loadShiftAndSales(selectedCompanyId);
   }, [selectedCompanyId, loadLocalState, syncCatalogForCompany, loadShiftAndSales]);
+
+  // Caixa aberto na virada do dia: promoções começam e terminam sem precisar recarregar
+  useEffect(() => {
+    let day = storeToday();
+    const timer = setInterval(() => {
+      if (storeToday() === day) return;
+      day = storeToday();
+      loadLocalState(selectedCompanyId);
+    }, 60_000);
+    return () => clearInterval(timer);
+  }, [selectedCompanyId, loadLocalState]);
 
   useEffect(() => {
     if (isOnline) {

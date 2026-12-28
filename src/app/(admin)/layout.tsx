@@ -13,6 +13,7 @@ import type { Branch } from '@/types/auth';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
+  BadgePercent,
   BookOpen,
   LayoutDashboard,
   Layers,
@@ -41,6 +42,7 @@ const navItems = [
   { name: 'Dashboard', href: '/admin', icon: LayoutDashboard },
   { name: 'Pedidos', href: '/admin/orders', icon: ShoppingBag },
   { name: 'Catálogo & SKUs', href: '/admin/catalog', icon: Layers },
+  { name: 'Central de Promoções', href: '/admin/promotions', icon: BadgePercent },
   { name: 'Taxonomia', href: '/admin/taxonomy', icon: Tags },
   { name: 'Banners da Loja', href: '/admin/banners', icon: ImageIcon },
   { name: 'Estoque & Romaneio', href: '/admin/stock', icon: Boxes },

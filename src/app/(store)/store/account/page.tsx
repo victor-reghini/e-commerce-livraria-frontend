@@ -346,7 +346,7 @@ export default function CustomerAccountPage() {
 
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-bold text-primary">
-                        {sku.price > 0 ? formatCurrencyBRL(sku.price) : 'Gratuito'}
+                        {sku.price > 0 ? formatCurrencyBRL(sku.promotionalPrice ?? sku.price) : 'Gratuito'}
                       </span>
                       <Button
                         size="sm"
