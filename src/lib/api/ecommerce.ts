@@ -104,7 +104,10 @@ export const ecommerceApi = {
   },
 
   async checkout(payload: CheckoutRequest): Promise<Order> {
-    const response = await apiClient.post<Order>('/api/v1/ecommerce/checkout', payload);
+    // O Pagar.me pode demorar e a API confere antes de responder: desistir cedo esconderia uma compra feita
+    const response = await apiClient.post<Order>('/api/v1/ecommerce/checkout', payload, {
+      timeout: 120000,
+    });
     return response.data;
   },
 
@@ -145,10 +148,13 @@ export const ecommerceApi = {
     return response.data;
   },
 
-  async cancelOrder(id: string, reason: string): Promise<Order> {
-    const response = await apiClient.post<Order>(`/api/v1/ecommerce/orders/${id}/cancel`, {
-      reason,
-    });
+  /** @param refundedOutside o dinheiro já foi devolvido por fora: cancela sem estornar no Pagar.me. */
+  async cancelOrder(id: string, reason: string, refundedOutside = false): Promise<Order> {
+    const response = await apiClient.post<Order>(
+      `/api/v1/ecommerce/orders/${id}/cancel`,
+      { reason, refundedOutside },
+      { timeout: 90000 }
+    );
     return response.data;
   },
 
@@ -156,7 +162,11 @@ export const ecommerceApi = {
     id: string,
     payload: { dueDays?: number; dueDate?: string }
   ): Promise<Order> {
-    const response = await apiClient.post<Order>(`/api/v1/ecommerce/orders/${id}/boleto`, payload);
+    const response = await apiClient.post<Order>(
+      `/api/v1/ecommerce/orders/${id}/boleto`,
+      payload,
+      { timeout: 90000 }
+    );
     return response.data;
   },
 

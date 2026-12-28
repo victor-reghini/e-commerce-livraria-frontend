@@ -5,15 +5,18 @@ import Link from 'next/link';
 import { cartSignature, cartSubtotal, sameShipping, useCartStore } from '@/lib/stores/cartStore';
 import { useAuthStore } from '@/lib/stores/authStore';
 import { ecommerceApi } from '@/lib/api/ecommerce';
+import { createCardToken } from '@/lib/api/pagarme';
+import { settingsApi } from '@/lib/api/settings';
 import { formatCEP, formatCurrencyBRL, formatDate } from '@/lib/utils/formatters';
 import {
   detectCardBrand,
   formatCardNumber,
   formatExpiry,
-  generatePagarmeCardToken,
+  generateSimulatedCardToken,
   isValidLuhn,
 } from '@/lib/utils/cardValidation';
 import type { EcommercePaymentMethod, Order } from '@/types/ecommerce';
+import type { PublicStoreConfig } from '@/types/settings';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -39,7 +42,20 @@ function extractErr(err: unknown, fallback: string): string {
     const data = (err as { response?: { data?: { message?: string } } }).response?.data;
     if (data?.message) return data.message;
   }
+  if (err && typeof err === 'object' && 'request' in err) {
+    return 'A confirmação não chegou. Antes de tentar de novo, veja em Meus Pedidos se a compra foi feita.';
+  }
+  if (err instanceof Error && err.message) return err.message;
   return fallback;
+}
+
+function TestModeNotice() {
+  return (
+    <p className="text-xs p-3 rounded-lg border border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300">
+      Loja em fase de testes: o pagamento é simulado e nada é cobrado. Não pague o PIX nem o boleto
+      gerados aqui.
+    </p>
+  );
 }
 
 export default function CheckoutPage() {
@@ -83,6 +99,34 @@ export default function CheckoutPage() {
   const [completedOrder, setCompletedOrder] = useState<Order | null>(null);
   const [copiedLabel, setCopiedLabel] = useState<string | null>(null);
   const [isPollingPix, setIsPollingPix] = useState(false);
+  const [paymentOptions, setPaymentOptions] = useState<PublicStoreConfig['paymentOptions']>();
+
+  useEffect(() => {
+    settingsApi
+      .getPublicStoreConfig()
+      .then((config) => setPaymentOptions(config.paymentOptions))
+      .catch(() => setErrorMsg('Não foi possível carregar as formas de pagamento. Atualize a página.'));
+  }, []);
+
+  const isRealGateway = paymentOptions?.mode === 'PRODUCAO' || paymentOptions?.mode === 'SANDBOX';
+  const methods = (
+    [
+      { id: 'PIX', label: 'PIX', icon: QrCode, enabled: paymentOptions?.pixEnabled },
+      {
+        id: 'CREDIT_CARD',
+        label: 'Cartão',
+        icon: CreditCard,
+        // Sem a chave pública não dá para gerar o token do cartão
+        enabled: paymentOptions?.creditCardEnabled && (!isRealGateway || !!paymentOptions.publicKey),
+      },
+      { id: 'BOLETO', label: 'Boleto', icon: FileText, enabled: paymentOptions?.boletoEnabled },
+    ] as const
+  ).filter((m) => m.enabled && paymentOptions?.mode !== 'INDISPONIVEL');
+  const firstMethod = methods[0]?.id;
+  const methodAvailable = methods.some((m) => m.id === paymentMethod);
+  useEffect(() => {
+    if (firstMethod && !methodAvailable) setPaymentMethod(firstMethod);
+  }, [firstMethod, methodAvailable]);
 
   const subtotal = cartSubtotal(items);
   // Sem cotação atual, o frete guardado de antes não vale como preço
@@ -103,11 +147,11 @@ export default function CheckoutPage() {
     }
   }, [cleanZip, itemsKey, calculateShipping]);
 
-  // Poll PIX status automatically when authenticated
+  // Acompanha o pagamento que ainda depende de confirmação (PIX, ou cartão em análise)
   useEffect(() => {
     if (!completedOrder || !isAuthenticated) return;
     const isPixPending =
-      completedOrder.payments?.some((p) => p.paymentMethod === 'PIX' && p.status === 'PENDENTE') &&
+      completedOrder.payments?.some((p) => p.paymentMethod !== 'BOLETO' && p.status === 'PENDENTE') &&
       completedOrder.status === 'AGUARDANDO_PAGAMENTO';
     if (!isPixPending) return;
 
@@ -157,6 +201,18 @@ export default function CheckoutPage() {
       }
     }
 
+    if (!methodAvailable) {
+      setErrorMsg('Escolha uma forma de pagamento.');
+      return;
+    }
+    if (isRealGateway && paymentMethod !== 'BOLETO') {
+      const phoneDigits = customerPhone.replace(/\D/g, '').replace(/^55(?=\d{10,11}$)/, '');
+      if (phoneDigits.length < 10 || phoneDigits.length > 11) {
+        setErrorMsg('Informe um telefone com DDD: ele é exigido para pagar com PIX ou cartão.');
+        return;
+      }
+    }
+
     setIsSubmitting(true);
     try {
       // Cota de novo com os preços atuais: só segue se o total for o que está na tela
@@ -173,6 +229,18 @@ export default function CheckoutPage() {
           `O valor da compra mudou de ${formatCurrencyBRL(totalAmount)} para ${formatCurrencyBRL(finalTotal)}. Confira o resumo e confirme novamente.`
         );
         return;
+      }
+      let cardToken: string | undefined;
+      if (paymentMethod === 'CREDIT_CARD') {
+        // O token vale 60 segundos e só uma vez: é gerado agora, depois de conferir frete e total
+        cardToken = isRealGateway
+          ? await createCardToken(paymentOptions?.publicKey || '', {
+              number: cleanCardDigits,
+              holderName: cardHolder.trim(),
+              expiry: cardExpiry,
+              cvv: cardCvv,
+            })
+          : generateSimulatedCardToken(cleanCardDigits);
       }
       const order = await ecommerceApi.checkout({
         sessionId,
@@ -193,13 +261,14 @@ export default function CheckoutPage() {
         shippingService: chosenQuote.service,
         paymentMethod,
         installments: paymentMethod === 'CREDIT_CARD' ? installments : 1,
-        cardToken:
-          paymentMethod === 'CREDIT_CARD' ? generatePagarmeCardToken(cleanCardDigits) : undefined,
+        cardToken,
         notes: notes.trim() || undefined,
         expectedTotal: finalTotal,
       });
 
       setCompletedOrder(order);
+      setCardNumber('');
+      setCardCvv('');
       await clearCart();
     } catch (err) {
       setErrorMsg(extractErr(err, 'Falha ao finalizar pedido no checkout.'));
@@ -210,6 +279,11 @@ export default function CheckoutPage() {
 
   if (completedOrder) {
     const pay = completedOrder.payments?.[0];
+    const awaitingGateway =
+      pay?.status === 'PENDENTE' &&
+      ((pay.paymentMethod === 'PIX' && !pay.pixCopiaCola) ||
+        (pay.paymentMethod === 'BOLETO' && !pay.boletoBarcode) ||
+        pay.paymentMethod === 'CREDIT_CARD');
     return (
       <div className="max-w-3xl mx-auto space-y-6">
         <Card className="border-emerald-500/30 bg-emerald-500/5">
@@ -232,7 +306,21 @@ export default function CheckoutPage() {
           </CardContent>
         </Card>
 
-        {pay?.paymentMethod === 'PIX' && (
+        {completedOrder.status === 'CANCELADO' && (
+          <div role="alert" className="p-3.5 rounded-lg bg-destructive/10 border border-destructive/30 text-destructive text-xs">
+            O pagamento não foi concluído e o pedido foi cancelado. Nada foi cobrado. Você pode
+            comprar de novo.
+          </div>
+        )}
+        {awaitingGateway && (
+          <div role="status" className="p-3.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-800 dark:text-amber-300 text-xs">
+            Seu pagamento está sendo conferido pelo Pagar.me e isso leva alguns minutos. Não faça o
+            pedido de novo. Guarde o número acima; se você tem conta, acompanhe em Meus Pedidos.
+          </div>
+        )}
+        {paymentOptions?.mode === 'SIMULADO' && <TestModeNotice />}
+
+        {pay?.paymentMethod === 'PIX' && !awaitingGateway && (
           <Card>
             <CardHeader>
               <div className="flex items-center justify-between">
@@ -289,7 +377,7 @@ export default function CheckoutPage() {
           </Card>
         )}
 
-        {pay?.paymentMethod === 'BOLETO' && (
+        {pay?.paymentMethod === 'BOLETO' && !awaitingGateway && (
           <Card>
             <CardHeader>
               <CardTitle className="text-base flex items-center gap-2">
@@ -297,7 +385,7 @@ export default function CheckoutPage() {
                 Boleto Bancário Gerado
               </CardTitle>
               <CardDescription className="text-xs">
-                Vencimento: {pay.boletoDueDate ? formatDate(pay.boletoDueDate) : 'Em 3 dias úteis'}
+                {pay.boletoDueDate && `Vencimento: ${formatDate(pay.boletoDueDate)}`}
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
@@ -336,7 +424,7 @@ export default function CheckoutPage() {
               <div className="flex items-center gap-2">
                 <CreditCard className="w-5 h-5 text-primary" />
                 <span>
-                  Cartão {pay.cardBrand || cardBrand} final {pay.cardLastFour || cleanCardDigits.slice(-4)} em{' '}
+                  Cartão {pay.cardBrand || cardBrand} final {pay.cardLastFour} em{' '}
                   <strong>{pay.installments}x</strong>
                 </span>
               </div>
@@ -431,7 +519,9 @@ export default function CheckoutPage() {
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <Label className="text-xs">Telefone / WhatsApp</Label>
+                  <Label className="text-xs">
+                    Telefone / WhatsApp{isRealGateway && paymentMethod !== 'BOLETO' ? ' *' : ''}
+                  </Label>
                   <Input
                     value={customerPhone}
                     onChange={(e) => setCustomerPhone(e.target.value)}
@@ -551,14 +641,19 @@ export default function CheckoutPage() {
                 <CardTitle className="text-base">3. Forma de Pagamento</CardTitle>
               </CardHeader>
               <CardContent className="p-5 pt-2 space-y-4">
+                {paymentOptions?.mode === 'SIMULADO' && <TestModeNotice />}
+                {paymentOptions?.mode === 'SANDBOX' && (
+                  <p className="text-xs p-3 rounded-lg border border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300">
+                    Loja em teste com o Pagar.me: nenhum pagamento é cobrado de verdade.
+                  </p>
+                )}
+                {paymentOptions && methods.length === 0 && (
+                  <p role="alert" className="text-xs text-destructive">
+                    O pagamento online está indisponível no momento. Fale com a loja.
+                  </p>
+                )}
                 <div className="grid grid-cols-3 gap-2">
-                  {(
-                    [
-                      { id: 'PIX', label: 'PIX', icon: QrCode },
-                      { id: 'CREDIT_CARD', label: 'Cartão', icon: CreditCard },
-                      { id: 'BOLETO', label: 'Boleto', icon: FileText },
-                    ] as const
-                  ).map((opt) => {
+                  {methods.map((opt) => {
                     const Icon = opt.icon;
                     const active = paymentMethod === opt.id;
                     return (
@@ -587,7 +682,8 @@ export default function CheckoutPage() {
 
                 {paymentMethod === 'BOLETO' && (
                   <p className="text-xs text-muted-foreground bg-muted/40 p-3 rounded-lg border border-border">
-                    Boleto registrado com vencimento em 3 dias úteis e compensação bancária automática.
+                    O vencimento aparece com o boleto, depois de confirmar o pedido. A confirmação do
+                    pagamento leva até 3 dias úteis.
                   </p>
                 )}
 
@@ -644,7 +740,7 @@ export default function CheckoutPage() {
                           onChange={(e) => setInstallments(parseInt(e.target.value, 10))}
                           className="flex h-10 w-full rounded-md border border-input bg-card px-3 py-2 text-xs"
                         >
-                          {Array.from({ length: 12 }, (_, idx) => idx + 1).map((n) => (
+                          {Array.from({ length: paymentOptions?.maxInstallments || 12 }, (_, idx) => idx + 1).map((n) => (
                             <option key={n} value={n}>
                               {n}x de {formatCurrencyBRL(totalAmount / n)} sem juros
                             </option>
@@ -720,7 +816,7 @@ export default function CheckoutPage() {
                   </div>
                 </div>
 
-                <Button type="submit" className="w-full" isLoading={isSubmitting}>
+                <Button type="submit" className="w-full" isLoading={isSubmitting} disabled={!methodAvailable}>
                   Confirmar Pedido • {formatCurrencyBRL(totalAmount)}
                 </Button>
               </CardContent>
