@@ -6,8 +6,10 @@ import { useAuthStore } from '@/lib/stores/authStore';
 import { ecommerceApi } from '@/lib/api/ecommerce';
 import { catalogApi } from '@/lib/api/catalog';
 import { formatCurrencyBRL, formatDate } from '@/lib/utils/formatters';
+import { distributionLabel } from '@/lib/utils/catalogHelpers';
 import type { Product } from '@/types/catalog';
-import type { Order } from '@/types/ecommerce';
+import { donationsApi } from '@/lib/api/donations';
+import type { DonationRequest, Order } from '@/types/ecommerce';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -33,6 +35,7 @@ export default function CustomerAccountPage() {
   const [tab, setTab] = useState<AccountTab>('orders');
   const [orders, setOrders] = useState<Order[]>([]);
   const [catalogEbooks, setCatalogEbooks] = useState<Product[]>([]);
+  const [donations, setDonations] = useState<DonationRequest[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   const [authRequired, setAuthRequired] = useState(false);
@@ -41,14 +44,16 @@ export default function CustomerAccountPage() {
     setIsLoading(true);
     setAuthRequired(false);
     try {
-      const [ordersRes, productsRes] = await Promise.all([
+      const [ordersRes, productsRes, donationsRes] = await Promise.all([
         ecommerceApi.listMyOrders(0, 50).catch((err) => {
           const st = err?.response?.status;
           if (st === 401 || st === 403) setAuthRequired(true);
           return [] as Order[];
         }),
         ecommerceApi.listStoreProducts({ size: 200 }).catch(() => [] as Product[]),
+        isAuthenticated ? donationsApi.listMine().catch(() => [] as DonationRequest[]) : ([] as DonationRequest[]),
       ]);
+      setDonations(donationsRes);
 
       setOrders(Array.isArray(ordersRes) ? ordersRes : []);
       const ebooksOnly = (Array.isArray(productsRes) ? productsRes : []).filter((p) =>
@@ -198,6 +203,37 @@ export default function CustomerAccountPage() {
                 </Button>
               </div>
 
+              {donations.length > 0 && (
+                <Card>
+                  <CardHeader className="p-4 pb-2">
+                    <CardTitle className="text-sm">Minhas solicitações de doação</CardTitle>
+                  </CardHeader>
+                  <CardContent className="p-4 pt-0 divide-y divide-border text-xs">
+                    {donations.map((d) => {
+                      const order = orders.find((o) => o.id === d.orderId);
+                      return (
+                        <div key={d.id} className="py-2 flex items-start justify-between gap-3">
+                          <div>
+                            <div className="font-medium text-foreground">
+                              {d.quantity} × {d.productTitle}
+                            </div>
+                            <div className="text-muted-foreground">
+                              {formatDate(d.createdAt)}
+                              {order && ` • Pedido #${order.orderNumber}`}
+                              {order?.status === 'AGUARDANDO_PAGAMENTO' && ' • Pague o frete para liberar o envio'}
+                              {d.rejectionReason && ` • Motivo: ${d.rejectionReason}`}
+                            </div>
+                          </div>
+                          <Badge variant={d.status === 'RECUSADA' ? 'destructive' : 'secondary'}>
+                            {d.status === 'SOLICITADA' ? 'Em análise' : d.status === 'APROVADA' ? 'Aprovada' : 'Recusada'}
+                          </Badge>
+                        </div>
+                      );
+                    })}
+                  </CardContent>
+                </Card>
+              )}
+
               {isLoading ? (
                 <ListCardsSkeleton count={3} variant="order" />
               ) : filteredOrders.length === 0 ? (
@@ -346,7 +382,7 @@ export default function CustomerAccountPage() {
 
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-bold text-primary">
-                        {sku.price > 0 ? formatCurrencyBRL(sku.price) : 'Gratuito'}
+                        {distributionLabel(sku) || (sku.price > 0 ? formatCurrencyBRL(sku.price) : 'Gratuito')}
                       </span>
                       <Button
                         size="sm"

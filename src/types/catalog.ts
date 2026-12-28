@@ -82,6 +82,9 @@ export interface ProductAttachment {
   fileName: string;
 }
 
+/** Como a loja entrega a variação: vendida, doada mediante aprovação ou baixada de graça */
+export type SkuDistribution = 'VENDA' | 'DOACAO' | 'DOWNLOAD_GRATUITO';
+
 export interface Sku {
   id: string;
   productId: string;
@@ -112,6 +115,7 @@ export interface Sku {
   isBundle?: boolean;
   bundleItems?: BundleItemResponse[];
   isEbook?: boolean;
+  distribution?: SkuDistribution;
   active: boolean;
   createdAt?: string;
   updatedAt?: string;

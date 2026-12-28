@@ -25,7 +25,35 @@ export type OrderStatus =
 
 export type PaymentStatus = 'PENDENTE' | 'PAGO' | 'RECUSADO' | 'CANCELADO' | 'ESTORNADO';
 
-export type OrderType = 'LOJA_ONLINE' | 'VENDA_A_PRAZO' | 'CONSIGNADA';
+export type OrderType = 'LOJA_ONLINE' | 'VENDA_A_PRAZO' | 'CONSIGNADA' | 'DOACAO';
+
+export type DonationStatus = 'SOLICITADA' | 'APROVADA' | 'RECUSADA';
+
+export interface DonationRequest {
+  id: string;
+  customerName: string;
+  customerEmail: string;
+  customerDocument: string;
+  customerPhone?: string | null;
+  skuId: string;
+  skuCode: string;
+  productTitle: string;
+  quantity: number;
+  digital: boolean;
+  message?: string | null;
+  shippingCarrier?: ShippingCarrier | null;
+  shippingService?: ShippingService | null;
+  shippingAmount: number;
+  shippingAddressFormatted?: string | null;
+  status: DonationStatus;
+  rejectionReason?: string | null;
+  decidedBy?: string | null;
+  decidedAt?: string | null;
+  orderId?: string | null;
+  createdAt: string;
+  /** Só na resposta da aprovação ou da recusa */
+  email?: EmailResult | null;
+}
 
 export type BudgetStatus =
   | 'RASCUNHO'

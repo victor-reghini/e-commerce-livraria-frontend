@@ -403,7 +403,9 @@ export default function UnifiedOrdersAdminPage() {
             ? order.orderType === 'CONSIGNADA'
               ? 'Venda consignada'
               : 'Venda a prazo'
-            : order.shippingService || 'Loja Virtual',
+            : order.orderType === 'DOACAO'
+              ? 'Doação'
+              : order.shippingService || 'Loja Virtual',
           itemsSummary: (order.items || []).map((it) => ({
             title: it.productTitle,
             skuCode: it.skuCode,
