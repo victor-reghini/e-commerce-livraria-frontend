@@ -56,7 +56,7 @@ interface PaginationProps {
   onPageChange: (nextPage: number) => void;
   onPageSizeChange?: (nextSize: number) => void;
   pageSizeOptions?: number[];
-  variant?: 'default' | 'dark';
+  variant?: 'default' | 'pdv';
   className?: string;
 }
 
@@ -96,12 +96,12 @@ export function Pagination({
   const endItem = Math.min(totalItems, page * pageSize);
   const pageTokens = buildPageRange(page, totalPages);
 
-  const isDark = variant === 'dark';
-  const containerClass = isDark
-    ? 'border-t border-slate-700/80 text-slate-300'
+  const isPdv = variant === 'pdv';
+  const containerClass = isPdv
+    ? 'border-t border-slate-200 dark:border-slate-700/80 text-slate-700 dark:text-slate-300'
     : 'border-t border-border text-muted-foreground';
-  const selectClass = isDark
-    ? 'h-8 rounded-md border border-slate-700 bg-slate-900 px-2 text-xs text-slate-200 focus:outline-none focus:ring-1 focus:ring-blue-500'
+  const selectClass = isPdv
+    ? 'h-8 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 text-xs text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-blue-500'
     : 'h-8 rounded-md border border-input bg-card px-2 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-ring';
 
   return (
@@ -110,9 +110,9 @@ export function Pagination({
     >
       <div className="flex flex-wrap items-center gap-3">
         <span>
-          Mostrando <strong className={isDark ? 'text-white' : 'text-foreground'}>{startItem}</strong>
-          –<strong className={isDark ? 'text-white' : 'text-foreground'}>{endItem}</strong> de{' '}
-          <strong className={isDark ? 'text-white' : 'text-foreground'}>{totalItems}</strong>{' '}
+          Mostrando <strong className={isPdv ? 'text-slate-900 dark:text-white' : 'text-foreground'}>{startItem}</strong>
+          –<strong className={isPdv ? 'text-slate-900 dark:text-white' : 'text-foreground'}>{endItem}</strong> de{' '}
+          <strong className={isPdv ? 'text-slate-900 dark:text-white' : 'text-foreground'}>{totalItems}</strong>{' '}
           registro(s)
         </span>
 
@@ -144,7 +144,7 @@ export function Pagination({
             disabled={page <= 1}
             onClick={() => onPageChange(page - 1)}
             className={`h-8 px-2 text-xs ${
-              isDark ? 'border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800' : ''
+              isPdv ? 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-70 dark:disabled:opacity-50' : ''
             }`}
             aria-label="Página anterior"
           >
@@ -169,8 +169,8 @@ export function Pagination({
                 variant={isActive ? 'default' : 'outline'}
                 onClick={() => onPageChange(token)}
                 className={`h-8 min-w-8 px-2 text-xs ${
-                  !isActive && isDark
-                    ? 'border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800'
+                  !isActive && isPdv
+                    ? 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
                     : ''
                 }`}
               >
@@ -186,7 +186,7 @@ export function Pagination({
             disabled={page >= totalPages}
             onClick={() => onPageChange(page + 1)}
             className={`h-8 px-2 text-xs ${
-              isDark ? 'border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800' : ''
+              isPdv ? 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-70 dark:disabled:opacity-50' : ''
             }`}
             aria-label="Próxima página"
           >

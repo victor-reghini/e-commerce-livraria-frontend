@@ -419,10 +419,10 @@ export function PdvTerminalTab({
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
       {/* Left: Scanner + Catalog Grid */}
       <div className="lg:col-span-7 space-y-4">
-        <div className="p-4 rounded-2xl bg-slate-800/70 border border-slate-700 space-y-3">
+        <div className="p-4 rounded-2xl bg-white dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 space-y-3">
           <div className="flex flex-col sm:flex-row gap-2">
             <div className="relative flex-1">
-              <Search className="w-4 h-4 absolute left-3 top-3 text-slate-400" />
+              <Search className="w-4 h-4 absolute left-3 top-3 text-slate-600 dark:text-slate-400" />
               <Input
                 ref={searchRef}
                 value={query}
@@ -434,24 +434,24 @@ export function PdvTerminalTab({
                   }
                 }}
                 placeholder="Bipar ISBN / EAN / SKU ou buscar título (F2)..."
-                className="pl-9 bg-slate-900 border-slate-700 text-white h-10 text-sm"
+                className="pl-9 bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white h-10 text-sm"
                 autoFocus
               />
             </div>
             <Button
               type="button"
               variant="secondary"
-              className="bg-slate-700 hover:bg-slate-600 text-white h-10"
+              className="bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 text-slate-900 dark:text-white h-10"
               onClick={() => setIsScannerOpen(true)}
             >
-              <Camera className="w-4 h-4 mr-1.5 text-emerald-400" />
+              <Camera className="w-4 h-4 mr-1.5 text-emerald-700 dark:text-emerald-400" />
               Câmera
             </Button>
           </div>
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-slate-400">
             <span>Atalhos: F2 Buscar/Bipar • F4 Finalizar Pagamento • ESC Fechar</span>
             {isEventLocation && (
-              <Badge className="bg-blue-500/20 text-blue-300 border-blue-500/30 text-[10px]">
+              <Badge className="bg-blue-500/20 text-blue-800 dark:text-blue-300 border-blue-500/30 text-[10px]">
                 Preços Exclusivos do Evento Aplicados
               </Badge>
             )}
@@ -462,7 +462,7 @@ export function PdvTerminalTab({
           {isLoadingCatalog && catalogItems.length === 0 ? (
             <PdvProductGridSkeleton count={6} />
           ) : filteredCatalog.length === 0 ? (
-            <div className="sm:col-span-2 p-8 text-center rounded-2xl bg-slate-800/40 border border-slate-700 text-slate-400 text-xs">
+            <div className="sm:col-span-2 p-8 text-center rounded-2xl bg-white dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 text-xs">
               Nenhum produto com saldo em estoque encontrado para esta busca.
             </div>
           ) : (
@@ -481,10 +481,10 @@ export function PdvTerminalTab({
                   key={item.id}
                   type="button"
                   onClick={() => addToCart(item)}
-                  className="text-left p-3 rounded-xl bg-slate-800/70 hover:bg-slate-800 border border-slate-700 hover:border-emerald-500/50 transition flex gap-3 items-stretch"
+                  className="text-left p-3 rounded-xl bg-white dark:bg-slate-800/70 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-emerald-500/50 transition flex gap-3 items-stretch"
                 >
                   {item.coverUrl ? (
-                    <div className="w-14 h-20 rounded-lg border border-slate-700 bg-slate-900 overflow-hidden shrink-0">
+                    <div className="w-14 h-20 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 overflow-hidden shrink-0">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
                         src={item.coverUrl}
@@ -494,7 +494,7 @@ export function PdvTerminalTab({
                       />
                     </div>
                   ) : (
-                    <div className="w-14 h-20 rounded-lg border border-dashed border-slate-700 bg-slate-900/70 flex items-center justify-center text-slate-500 shrink-0">
+                    <div className="w-14 h-20 rounded-lg border border-dashed border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-900/70 flex items-center justify-center text-slate-600 dark:text-slate-500 shrink-0">
                       <BookOpen className="w-5 h-5 opacity-50" />
                     </div>
                   )}
@@ -502,52 +502,52 @@ export function PdvTerminalTab({
                   <div className="flex-1 min-w-0 flex flex-col justify-between gap-2">
                     <div>
                       <div className="flex items-center justify-between gap-1.5">
-                        <span className="font-mono text-[11px] text-blue-400 font-semibold truncate">
+                        <span className="font-mono text-[11px] text-blue-700 dark:text-blue-400 font-semibold truncate">
                           {item.sku}
                         </span>
                         <Badge
                           variant="outline"
                           className={`text-[10px] shrink-0 ${
                             item.stock > 0
-                              ? 'border-slate-600 text-slate-300'
-                              : 'border-red-500/40 text-red-400'
+                              ? 'border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-300'
+                              : 'border-red-500/40 text-red-700 dark:text-red-400'
                           }`}
                         >
                           Est: {item.stock}
                         </Badge>
                       </div>
-                      <p className="text-xs font-medium text-white line-clamp-2 mt-1">
+                      <p className="text-xs font-medium text-slate-900 dark:text-white line-clamp-2 mt-1">
                         {item.title}
                       </p>
                     </div>
 
-                    <div className="pt-1.5 border-t border-slate-700/60 space-y-1">
+                    <div className="pt-1.5 border-t border-slate-200 dark:border-slate-700/60 space-y-1">
                       {hasPromo ? (
                         <>
                           <div className="flex items-center justify-between gap-1 flex-wrap">
-                            <span className="text-[11px] text-slate-400 line-through">
+                            <span className="text-[11px] text-slate-600 dark:text-slate-400 line-through">
                               Capa: {formatCurrencyBRL(basePrice)}
                             </span>
                             <Badge
                               variant="outline"
                               className={`text-[9px] py-0 px-1.5 ${
                                 promoSource === 'EVENT'
-                                  ? 'border-blue-500/40 bg-blue-500/15 text-blue-300'
-                                  : 'border-amber-500/40 bg-amber-500/15 text-amber-300'
+                                  ? 'border-blue-500/40 bg-blue-500/15 text-blue-800 dark:text-blue-300'
+                                  : 'border-amber-500/40 bg-amber-500/15 text-amber-800 dark:text-amber-300'
                               }`}
                             >
                               {promoSource === 'EVENT' ? 'Promo Evento' : 'Promo Site'}
                               {discountPct > 0 ? ` -${discountPct}%` : ''}
                             </Badge>
                           </div>
-                          <div className="text-sm font-bold text-emerald-400">
+                          <div className="text-sm font-bold text-emerald-700 dark:text-emerald-400">
                             {formatCurrencyBRL(item.price)}
                           </div>
                         </>
                       ) : (
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-[10px] text-slate-400">Capa</span>
-                          <span className="text-sm font-bold text-emerald-400">
+                          <span className="text-[10px] text-slate-600 dark:text-slate-400">Capa</span>
+                          <span className="text-sm font-bold text-emerald-700 dark:text-emerald-400">
                             {formatCurrencyBRL(item.price)}
                           </span>
                         </div>
@@ -561,9 +561,9 @@ export function PdvTerminalTab({
         </div>
 
         {filteredCatalog.length > 0 && (
-          <div className="rounded-xl bg-slate-800/60 border border-slate-700 overflow-hidden">
+          <div className="rounded-xl bg-white dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 overflow-hidden">
             <Pagination
-              variant="dark"
+              variant="pdv"
               page={pdvPage}
               totalPages={pdvTotalPages}
               totalItems={pdvTotalItems}
@@ -578,10 +578,10 @@ export function PdvTerminalTab({
       </div>
 
       {/* Right: Active Cart & Checkout */}
-      <div className="lg:col-span-5 p-5 rounded-2xl bg-slate-800/80 border border-slate-700 space-y-4">
+      <div className="lg:col-span-5 p-5 rounded-2xl bg-white dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 space-y-4">
         <div className="flex items-center justify-between">
-          <h2 className="text-sm font-bold text-white flex items-center gap-2">
-            <ShoppingCart className="w-4 h-4 text-emerald-400" />
+          <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+            <ShoppingCart className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
             Cupom Atual ({cart.reduce((a, b) => a + b.quantity, 0)} un)
           </h2>
           {cart.length > 0 && (
@@ -591,7 +591,7 @@ export function PdvTerminalTab({
                 setCart([]);
                 setDiscount(0);
               }}
-              className="text-xs text-red-400 hover:underline"
+              className="text-xs text-red-700 dark:text-red-400 hover:underline"
             >
               Limpar
             </button>
@@ -599,7 +599,7 @@ export function PdvTerminalTab({
         </div>
 
         {cart.length === 0 ? (
-          <div className="py-12 text-center text-xs text-slate-400 border border-dashed border-slate-700 rounded-xl">
+          <div className="py-12 text-center text-xs text-slate-600 dark:text-slate-400 border border-dashed border-slate-200 dark:border-slate-700 rounded-xl">
             Bipe um livro ou clique em um produto ao lado para iniciar a venda.
           </div>
         ) : (
@@ -612,12 +612,12 @@ export function PdvTerminalTab({
               return (
               <div
                 key={line.skuId}
-                className="p-3 rounded-xl bg-slate-900/80 border border-slate-700 space-y-2"
+                className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-700 space-y-2"
               >
                 <div className="flex items-start justify-between gap-2.5">
                   <div className="flex items-start gap-2.5 min-w-0">
                     {line.coverUrl ? (
-                      <div className="w-9 h-12 rounded border border-slate-700 bg-slate-950 overflow-hidden shrink-0">
+                      <div className="w-9 h-12 rounded border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-950 overflow-hidden shrink-0">
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img
                           src={line.coverUrl}
@@ -626,29 +626,29 @@ export function PdvTerminalTab({
                         />
                       </div>
                     ) : (
-                      <div className="w-9 h-12 rounded border border-dashed border-slate-700 bg-slate-950/60 flex items-center justify-center text-slate-500 shrink-0">
+                      <div className="w-9 h-12 rounded border border-dashed border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-950/60 flex items-center justify-center text-slate-600 dark:text-slate-500 shrink-0">
                         <BookOpen className="w-3.5 h-3.5 opacity-50" />
                       </div>
                     )}
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className="font-mono text-[11px] text-blue-400">{line.skuCode}</span>
+                        <span className="font-mono text-[11px] text-blue-700 dark:text-blue-400">{line.skuCode}</span>
                         {hasLinePromo && (
                           <Badge
                             variant="outline"
                             className={`text-[9px] py-0 px-1 ${
                               linePromoSource === 'EVENT'
-                                ? 'border-blue-500/40 text-blue-300'
-                                : 'border-amber-500/40 text-amber-300'
+                                ? 'border-blue-500/40 text-blue-800 dark:text-blue-300'
+                                : 'border-amber-500/40 text-amber-800 dark:text-amber-300'
                             }`}
                           >
                             {linePromoSource === 'EVENT' ? 'Promo Evento' : 'Promo Site'}
                           </Badge>
                         )}
                       </div>
-                      <p className="text-xs font-medium text-white truncate">{line.title}</p>
+                      <p className="text-xs font-medium text-slate-900 dark:text-white truncate">{line.title}</p>
                       {hasLinePromo && line.catalogPrice !== undefined && (
-                        <span className="text-[10px] text-slate-400 line-through">
+                        <span className="text-[10px] text-slate-600 dark:text-slate-400 line-through">
                           Capa: {formatCurrencyBRL(line.catalogPrice)}
                         </span>
                       )}
@@ -657,7 +657,7 @@ export function PdvTerminalTab({
                   <button
                     type="button"
                     onClick={() => setCart((prev) => prev.filter((c) => c.skuId !== line.skuId))}
-                    className="text-red-400 hover:text-red-300 shrink-0"
+                    className="text-red-700 dark:text-red-400 hover:text-red-900 dark:hover:text-red-300 shrink-0"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
@@ -669,7 +669,7 @@ export function PdvTerminalTab({
                       type="button"
                       variant="outline"
                       size="sm"
-                      className="h-7 w-7 p-0 border-slate-700 text-slate-200"
+                      className="h-7 w-7 p-0 border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200"
                       onClick={() =>
                         setCart((prev) =>
                           prev.map((c) =>
@@ -687,7 +687,7 @@ export function PdvTerminalTab({
                       type="button"
                       variant="outline"
                       size="sm"
-                      className="h-7 w-7 p-0 border-slate-700 text-slate-200"
+                      className="h-7 w-7 p-0 border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200"
                       onClick={() =>
                         setCart((prev) =>
                           prev.map((c) =>
@@ -709,10 +709,10 @@ export function PdvTerminalTab({
                         prev.map((c) => (c.skuId === line.skuId ? { ...c, unitPrice: val } : c))
                       )
                     }
-                    className="w-28 h-7 text-right text-xs bg-slate-800 border-slate-700 text-white"
+                    className="w-28 h-7 text-right text-xs bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white"
                   />
 
-                  <span className="text-xs font-bold text-emerald-400 w-20 text-right">
+                  <span className="text-xs font-bold text-emerald-700 dark:text-emerald-400 w-20 text-right">
                     {formatCurrencyBRL(line.unitPrice * line.quantity)}
                   </span>
                 </div>
@@ -722,29 +722,29 @@ export function PdvTerminalTab({
           </div>
         )}
 
-        <div className="pt-3 border-t border-slate-700 space-y-2.5 text-xs">
+        <div className="pt-3 border-t border-slate-200 dark:border-slate-700 space-y-2.5 text-xs">
           <div className="flex items-center justify-between">
-            <span className="text-slate-400">Subtotal</span>
-            <span className="font-semibold text-white">{formatCurrencyBRL(subtotal)}</span>
+            <span className="text-slate-600 dark:text-slate-400">Subtotal</span>
+            <span className="font-semibold text-slate-900 dark:text-white">{formatCurrencyBRL(subtotal)}</span>
           </div>
           <div className="flex items-center justify-between gap-3">
-            <span className="text-slate-400">Desconto</span>
+            <span className="text-slate-600 dark:text-slate-400">Desconto</span>
             <CurrencyInput
               value={discount}
               onValueChange={(v) => setDiscount(Math.min(subtotal, v))}
-              className="w-28 h-8 text-right text-xs bg-slate-900 border-slate-700 text-white"
+              className="w-28 h-8 text-right text-xs bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white"
             />
           </div>
-          <div className="flex items-center justify-between pt-2 border-t border-slate-700 text-base font-bold">
+          <div className="flex items-center justify-between pt-2 border-t border-slate-200 dark:border-slate-700 text-base font-bold">
             <span>TOTAL</span>
-            <span className="text-emerald-400">{formatCurrencyBRL(total)}</span>
+            <span className="text-emerald-700 dark:text-emerald-400">{formatCurrencyBRL(total)}</span>
           </div>
 
           <Button
             type="button"
             disabled={cart.length === 0}
             onClick={openPaymentModal}
-            className="w-full h-11 bg-emerald-600 hover:bg-emerald-500 text-white font-bold"
+            className="w-full h-11 bg-emerald-700 dark:bg-emerald-600 hover:bg-emerald-800 dark:hover:bg-emerald-500 text-white font-bold disabled:bg-slate-200 disabled:text-slate-600 disabled:opacity-100 dark:disabled:bg-emerald-600 dark:disabled:text-white dark:disabled:opacity-50"
           >
             <CreditCard className="w-4 h-4 mr-2" />
             Pagamento e Finalizar (F4)
@@ -763,39 +763,39 @@ export function PdvTerminalTab({
       {/* Split Payment Modal */}
       {isPayOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
-          <div className="bg-slate-900 border border-slate-700 w-full max-w-lg rounded-2xl overflow-hidden shadow-2xl">
-            <div className="flex items-center justify-between p-4 border-b border-slate-800">
-              <h3 className="text-sm font-bold text-white">Pagamento Múltiplo / Finalizar</h3>
-              <button type="button" onClick={() => setIsPayOpen(false)} className="text-slate-400 hover:text-white">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 w-full max-w-lg rounded-2xl overflow-hidden shadow-2xl">
+            <div className="flex items-center justify-between p-4 border-b border-slate-200 dark:border-slate-800">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white">Pagamento Múltiplo / Finalizar</h3>
+              <button type="button" onClick={() => setIsPayOpen(false)} className="text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white">
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             <form onSubmit={handleFinishSale} className="p-5 space-y-4 text-xs">
               {payError && (
-                <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/30 text-red-300 flex items-center gap-2">
+                <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/30 text-red-800 dark:text-red-300 flex items-center gap-2">
                   <AlertCircle className="w-4 h-4 shrink-0" />
                   <span>{payError}</span>
                 </div>
               )}
 
-              <div className="p-3 rounded-xl bg-slate-800 flex items-center justify-between">
+              <div className="p-3 rounded-xl bg-slate-100 dark:bg-slate-800 flex items-center justify-between">
                 <div>
-                  <span className="text-slate-400 block">Total da Venda</span>
-                  <strong className="text-lg text-white">{formatCurrencyBRL(total)}</strong>
+                  <span className="text-slate-600 dark:text-slate-400 block">Total da Venda</span>
+                  <strong className="text-lg text-slate-900 dark:text-white">{formatCurrencyBRL(total)}</strong>
                 </div>
                 <div className="text-right">
                   {remaining > 0 ? (
                     <>
-                      <span className="text-amber-400 block">Falta Informar</span>
-                      <strong className="text-base text-amber-400">
+                      <span className="text-amber-700 dark:text-amber-400 block">Falta Informar</span>
+                      <strong className="text-base text-amber-700 dark:text-amber-400">
                         {formatCurrencyBRL(remaining)}
                       </strong>
                     </>
                   ) : (
                     <>
-                      <span className="text-emerald-400 block">Troco</span>
-                      <strong className="text-base text-emerald-400">
+                      <span className="text-emerald-700 dark:text-emerald-400 block">Troco</span>
+                      <strong className="text-base text-emerald-700 dark:text-emerald-400">
                         {formatCurrencyBRL(changeAmount)}
                       </strong>
                     </>
@@ -805,11 +805,11 @@ export function PdvTerminalTab({
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 items-end">
                 <div className="space-y-1">
-                  <Label className="text-xs text-slate-300">Forma</Label>
+                  <Label className="text-xs text-slate-700 dark:text-slate-300">Forma</Label>
                   <select
                     value={payMethod}
                     onChange={(e) => setPayMethod(e.target.value as PaymentMethod)}
-                    className="flex h-9 w-full rounded-md border border-slate-700 bg-slate-800 px-2 text-xs text-white"
+                    className="flex h-9 w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 text-xs text-slate-900 dark:text-white"
                   >
                     {PAYMENT_OPTIONS.map((o) => (
                       <option key={o.value} value={o.value}>
@@ -819,21 +819,21 @@ export function PdvTerminalTab({
                   </select>
                 </div>
                 <div className="space-y-1">
-                  <Label className="text-xs text-slate-300">Valor</Label>
+                  <Label className="text-xs text-slate-700 dark:text-slate-300">Valor</Label>
                   <CurrencyInput
                     value={payAmount}
                     onValueChange={setPayAmount}
-                    className="h-9 bg-slate-800 border-slate-700 text-white"
+                    className="h-9 bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white"
                   />
                 </div>
-                <Button type="button" variant="secondary" className="h-9" onClick={handleAddPaymentLine}>
+                <Button type="button" variant="secondary" className="h-9 border border-slate-300 dark:border-transparent" onClick={handleAddPaymentLine}>
                   <Plus className="w-3.5 h-3.5 mr-1" />
                   Adicionar
                 </Button>
               </div>
 
               {payments.length > 0 && (
-                <div className="border border-slate-700 rounded-lg divide-y divide-slate-800">
+                <div className="border border-slate-200 dark:border-slate-700 rounded-lg divide-y divide-slate-200 dark:divide-slate-800">
                   {payments.map((p, idx) => (
                     <div key={`${p.method}-${idx}`} className="flex items-center justify-between px-3 py-2">
                       <span>{PAYMENT_OPTIONS.find((o) => o.value === p.method)?.label || p.method}</span>
@@ -844,7 +844,7 @@ export function PdvTerminalTab({
                           onClick={() =>
                             setPayments((prev) => prev.filter((_, i) => i !== idx))
                           }
-                          className="text-red-400"
+                          className="text-red-700 dark:text-red-400"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -856,31 +856,31 @@ export function PdvTerminalTab({
 
               <div className="grid grid-cols-2 gap-2">
                 <div className="space-y-1">
-                  <Label className="text-xs text-slate-300">Cliente (Opcional)</Label>
+                  <Label className="text-xs text-slate-700 dark:text-slate-300">Cliente (Opcional)</Label>
                   <Input
                     value={customerName}
                     onChange={(e) => setCustomerName(e.target.value)}
-                    className="h-9 bg-slate-800 border-slate-700 text-white"
+                    className="h-9 bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white"
                   />
                 </div>
                 <div className="space-y-1">
-                  <Label className="text-xs text-slate-300">CPF / CNPJ na Nota</Label>
+                  <Label className="text-xs text-slate-700 dark:text-slate-300">CPF / CNPJ na Nota</Label>
                   <Input
                     value={customerDoc}
                     onChange={(e) => setCustomerDoc(e.target.value)}
-                    className="h-9 bg-slate-800 border-slate-700 text-white"
+                    className="h-9 bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white"
                   />
                 </div>
               </div>
 
-              <div className="flex justify-end gap-2 pt-2 border-t border-slate-800">
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
                 <Button type="button" variant="ghost" onClick={() => setIsPayOpen(false)}>
                   Cancelar
                 </Button>
                 <Button
                   type="submit"
                   isLoading={isFinalizing}
-                  className="bg-emerald-600 hover:bg-emerald-500 text-white font-bold"
+                  className="bg-emerald-700 dark:bg-emerald-600 hover:bg-emerald-800 dark:hover:bg-emerald-500 text-white font-bold"
                 >
                   Confirmar Venda {isOnline ? '' : '(Offline)'}
                 </Button>
@@ -893,21 +893,21 @@ export function PdvTerminalTab({
       {/* Completed Sale Receipt Modal */}
       {completedReceipt && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
-          <div className="bg-slate-900 border border-slate-700 w-full max-w-md rounded-2xl p-6 space-y-4 text-center">
-            <CheckCircle2 className="w-10 h-10 text-emerald-400 mx-auto" />
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 w-full max-w-md rounded-2xl p-6 space-y-4 text-center">
+            <CheckCircle2 className="w-10 h-10 text-emerald-700 dark:text-emerald-400 mx-auto" />
             <div>
-              <h3 className="text-base font-bold text-white">
+              <h3 className="text-base font-bold text-slate-900 dark:text-white">
                 Venda Concluída — {completedReceipt.receipt.saleNumber}
               </h3>
-              <p className="text-xs text-slate-400 mt-1">
+              <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
                 {completedReceipt.isOffline
                   ? 'Salva localmente na fila offline para sincronização automática.'
                   : 'Baixa no estoque e NFC-e emitida com sucesso.'}
               </p>
             </div>
-            <div className="p-3 rounded-xl bg-slate-800 text-xs flex justify-between">
+            <div className="p-3 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs flex justify-between">
               <span>Total</span>
-              <strong className="text-emerald-400">
+              <strong className="text-emerald-700 dark:text-emerald-400">
                 {formatCurrencyBRL(completedReceipt.receipt.total)}
               </strong>
             </div>
@@ -915,7 +915,7 @@ export function PdvTerminalTab({
               <Button
                 type="button"
                 variant="outline"
-                className="border-slate-700 text-slate-200"
+                className="border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200"
                 onClick={() => openPrintableThermalReceipt(completedReceipt.receipt)}
               >
                 <Printer className="w-4 h-4 mr-1.5" />

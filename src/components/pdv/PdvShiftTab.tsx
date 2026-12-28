@@ -189,24 +189,24 @@ export function PdvShiftTab({
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <form
             onSubmit={handleOpenShift}
-            className="p-6 rounded-2xl bg-slate-800/70 border border-slate-700 space-y-4"
+            className="p-6 rounded-2xl bg-white dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 space-y-4"
           >
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-blue-500/20 text-blue-400 flex items-center justify-center">
+              <div className="w-10 h-10 rounded-xl bg-blue-500/20 text-blue-700 dark:text-blue-400 flex items-center justify-center">
                 <Coins className="w-5 h-5" />
               </div>
               <div>
-                <h2 className="text-base font-bold text-white">Abrir Novo Turno de Caixa</h2>
-                <p className="text-xs text-slate-400">Unidade: {companyName}</p>
+                <h2 className="text-base font-bold text-slate-900 dark:text-white">Abrir Novo Turno de Caixa</h2>
+                <p className="text-xs text-slate-600 dark:text-slate-400">Unidade: {companyName}</p>
               </div>
             </div>
 
             <div className="space-y-1.5">
-              <Label className="text-xs text-slate-300">Fundo de Troco Inicial</Label>
+              <Label className="text-xs text-slate-700 dark:text-slate-300">Fundo de Troco Inicial</Label>
               <CurrencyInput
                 value={openingCash}
                 onValueChange={setOpeningCash}
-                className="bg-slate-900 border-slate-700 text-white h-10"
+                className="bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white h-10"
               />
             </div>
 
@@ -216,30 +216,30 @@ export function PdvShiftTab({
           </form>
 
           {lastClosedShift && (
-            <div className="p-6 rounded-2xl bg-slate-800/70 border border-emerald-500/30 space-y-3 text-xs">
-              <h3 className="text-sm font-bold text-emerald-400">
+            <div className="p-6 rounded-2xl bg-white dark:bg-slate-800/70 border border-emerald-500/30 space-y-3 text-xs">
+              <h3 className="text-sm font-bold text-emerald-700 dark:text-emerald-400">
                 Resumo do Fechamento Cego — {lastClosedShift.shiftNumber}
               </h3>
               <div className="grid grid-cols-3 gap-2">
-                <div className="p-3 rounded-lg bg-slate-900/80">
-                  <span className="text-slate-400 block">Esperado</span>
-                  <strong className="text-sm text-white">
+                <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-900/80">
+                  <span className="text-slate-600 dark:text-slate-400 block">Esperado</span>
+                  <strong className="text-sm text-slate-900 dark:text-white">
                     {formatCurrencyBRL(lastClosedShift.expectedBalance)}
                   </strong>
                 </div>
-                <div className="p-3 rounded-lg bg-slate-900/80">
-                  <span className="text-slate-400 block">Contado</span>
-                  <strong className="text-sm text-white">
+                <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-900/80">
+                  <span className="text-slate-600 dark:text-slate-400 block">Contado</span>
+                  <strong className="text-sm text-slate-900 dark:text-white">
                     {formatCurrencyBRL(lastClosedShift.actualBalance ?? 0)}
                   </strong>
                 </div>
-                <div className="p-3 rounded-lg bg-slate-900/80">
-                  <span className="text-slate-400 block">Quebra / Sobra</span>
+                <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-900/80">
+                  <span className="text-slate-600 dark:text-slate-400 block">Quebra / Sobra</span>
                   <strong
                     className={`text-sm ${
                       (lastClosedShift.divergence ?? 0) === 0
-                        ? 'text-emerald-400'
-                        : 'text-amber-400'
+                        ? 'text-emerald-700 dark:text-emerald-400'
+                        : 'text-amber-700 dark:text-amber-400'
                     }`}
                   >
                     {formatCurrencyBRL(lastClosedShift.divergence ?? 0)}
@@ -251,15 +251,15 @@ export function PdvShiftTab({
         </div>
       ) : (
         <div className="space-y-4">
-          <div className="p-5 rounded-2xl bg-slate-800/70 border border-slate-700 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+          <div className="p-5 rounded-2xl bg-white dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
             <div>
               <div className="flex items-center gap-2">
-                <Badge className="bg-emerald-500/20 text-emerald-300 border-emerald-500/30">
+                <Badge className="bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 border-emerald-500/30">
                   Turno Aberto
                 </Badge>
-                <span className="font-mono font-bold text-white">{currentShift.shiftNumber}</span>
+                <span className="font-mono font-bold text-slate-900 dark:text-white">{currentShift.shiftNumber}</span>
               </div>
-              <p className="text-xs text-slate-400 mt-1">
+              <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
                 Operador: {currentShift.cashierName} • Abertura: {formatDate(currentShift.openedAt, true)}
               </p>
             </div>
@@ -268,7 +268,7 @@ export function PdvShiftTab({
                 type="button"
                 size="sm"
                 variant="outline"
-                className="border-slate-600 text-slate-200 hover:bg-slate-700"
+                className="border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700"
                 onClick={() => {
                   setMovementModal('SUPPLY');
                   setMovAmount(0);
@@ -276,14 +276,14 @@ export function PdvShiftTab({
                   setMovError(null);
                 }}
               >
-                <PlusCircle className="w-4 h-4 mr-1.5 text-emerald-400" />
+                <PlusCircle className="w-4 h-4 mr-1.5 text-emerald-700 dark:text-emerald-400" />
                 Suprimento
               </Button>
               <Button
                 type="button"
                 size="sm"
                 variant="outline"
-                className="border-slate-600 text-slate-200 hover:bg-slate-700"
+                className="border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700"
                 onClick={() => {
                   setMovementModal('BLEED');
                   setMovAmount(0);
@@ -291,13 +291,13 @@ export function PdvShiftTab({
                   setMovError(null);
                 }}
               >
-                <MinusCircle className="w-4 h-4 mr-1.5 text-amber-400" />
+                <MinusCircle className="w-4 h-4 mr-1.5 text-amber-700 dark:text-amber-400" />
                 Sangria
               </Button>
               <Button
                 type="button"
                 size="sm"
-                className="bg-amber-600 hover:bg-amber-500 text-white"
+                className="bg-amber-700 dark:bg-amber-600 hover:bg-amber-800 dark:hover:bg-amber-500 text-white"
                 onClick={() => {
                   setCountedCash(0);
                   setCloseNotes('');
@@ -311,44 +311,44 @@ export function PdvShiftTab({
           </div>
 
           <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-            <div className="p-4 rounded-xl bg-slate-800/60 border border-slate-700">
-              <span className="text-[11px] text-slate-400 block">Saldo Esperado Gaveta</span>
-              <strong className="text-lg text-emerald-400">
+            <div className="p-4 rounded-xl bg-white dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+              <span className="text-[11px] text-slate-600 dark:text-slate-400 block">Saldo Esperado Gaveta</span>
+              <strong className="text-lg text-emerald-700 dark:text-emerald-400">
                 {formatCurrencyBRL(currentShift.expectedBalance)}
               </strong>
             </div>
-            <div className="p-4 rounded-xl bg-slate-800/60 border border-slate-700">
-              <span className="text-[11px] text-slate-400 block">Dinheiro</span>
-              <strong className="text-lg text-white">
+            <div className="p-4 rounded-xl bg-white dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+              <span className="text-[11px] text-slate-600 dark:text-slate-400 block">Dinheiro</span>
+              <strong className="text-lg text-slate-900 dark:text-white">
                 {formatCurrencyBRL(currentShift.totalDinheiro)}
               </strong>
             </div>
-            <div className="p-4 rounded-xl bg-slate-800/60 border border-slate-700">
-              <span className="text-[11px] text-slate-400 block">PIX</span>
-              <strong className="text-lg text-white">
+            <div className="p-4 rounded-xl bg-white dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+              <span className="text-[11px] text-slate-600 dark:text-slate-400 block">PIX</span>
+              <strong className="text-lg text-slate-900 dark:text-white">
                 {formatCurrencyBRL(currentShift.totalPix)}
               </strong>
             </div>
-            <div className="p-4 rounded-xl bg-slate-800/60 border border-slate-700">
-              <span className="text-[11px] text-slate-400 block">Cartão Crédito</span>
-              <strong className="text-lg text-white">
+            <div className="p-4 rounded-xl bg-white dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+              <span className="text-[11px] text-slate-600 dark:text-slate-400 block">Cartão Crédito</span>
+              <strong className="text-lg text-slate-900 dark:text-white">
                 {formatCurrencyBRL(currentShift.totalCartaoCredito)}
               </strong>
             </div>
-            <div className="p-4 rounded-xl bg-slate-800/60 border border-slate-700">
-              <span className="text-[11px] text-slate-400 block">Cartão Débito</span>
-              <strong className="text-lg text-white">
+            <div className="p-4 rounded-xl bg-white dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+              <span className="text-[11px] text-slate-600 dark:text-slate-400 block">Cartão Débito</span>
+              <strong className="text-lg text-slate-900 dark:text-white">
                 {formatCurrencyBRL(currentShift.totalCartaoDebito)}
               </strong>
             </div>
           </div>
 
           {currentShift.movements.length > 0 && (
-            <div className="p-4 rounded-2xl bg-slate-800/50 border border-slate-700 space-y-2">
-              <h3 className="text-xs font-bold uppercase text-slate-300">Movimentações da Gaveta</h3>
+            <div className="p-4 rounded-2xl bg-white dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 space-y-2">
+              <h3 className="text-xs font-bold uppercase text-slate-700 dark:text-slate-300">Movimentações da Gaveta</h3>
               <div className="overflow-x-auto">
                 <table className="w-full text-xs text-left">
-                  <thead className="text-slate-400 border-b border-slate-700">
+                  <thead className="text-slate-600 dark:text-slate-400 border-b border-slate-200 dark:border-slate-700">
                     <tr>
                       <th className="py-2">Tipo</th>
                       <th className="py-2">Motivo</th>
@@ -356,13 +356,13 @@ export function PdvShiftTab({
                       <th className="py-2 text-right">Data</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-800">
+                  <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
                     {currentShift.movements.map((m) => (
                       <tr key={m.id}>
                         <td className="py-2 font-semibold">{m.movementType}</td>
-                        <td className="py-2 text-slate-300">{m.reason || '-'}</td>
+                        <td className="py-2 text-slate-700 dark:text-slate-300">{m.reason || '-'}</td>
                         <td className="py-2 text-right font-semibold">{formatCurrencyBRL(m.amount)}</td>
-                        <td className="py-2 text-right text-slate-400">{formatDate(m.createdAt, true)}</td>
+                        <td className="py-2 text-right text-slate-600 dark:text-slate-400">{formatDate(m.createdAt, true)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -374,11 +374,11 @@ export function PdvShiftTab({
       )}
 
       {/* Recent Sales */}
-      <div className="p-5 rounded-2xl bg-slate-800/50 border border-slate-700 space-y-3">
-        <h3 className="text-sm font-bold text-white">Vendas Recentes desta Unidade</h3>
+      <div className="p-5 rounded-2xl bg-white dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 space-y-3">
+        <h3 className="text-sm font-bold text-slate-900 dark:text-white">Vendas Recentes desta Unidade</h3>
         <div className="overflow-x-auto">
           <table className="w-full text-xs text-left">
-            <thead className="text-slate-400 border-b border-slate-700">
+            <thead className="text-slate-600 dark:text-slate-400 border-b border-slate-200 dark:border-slate-700">
               <tr>
                 <th className="py-2 pr-3">Venda</th>
                 <th className="py-2 pr-3">Data</th>
@@ -387,18 +387,18 @@ export function PdvShiftTab({
                 <th className="py-2 text-right">Ações</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-800">
+            <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
               {recentSales.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="py-6 text-center text-slate-500">
+                  <td colSpan={5} className="py-6 text-center text-slate-600 dark:text-slate-500">
                     Nenhuma venda recente registrada.
                   </td>
                 </tr>
               ) : (
                 paginatedSales.map((s) => (
                   <tr key={s.id}>
-                    <td className="py-2.5 pr-3 font-mono text-blue-400">{s.saleNumber}</td>
-                    <td className="py-2.5 pr-3 text-slate-300">{formatDate(s.createdAt, true)}</td>
+                    <td className="py-2.5 pr-3 font-mono text-blue-700 dark:text-blue-400">{s.saleNumber}</td>
+                    <td className="py-2.5 pr-3 text-slate-700 dark:text-slate-300">{formatDate(s.createdAt, true)}</td>
                     <td className="py-2.5 pr-3">
                       <Badge
                         variant={s.status === 'CANCELADA' ? 'destructive' : 'success'}
@@ -413,7 +413,7 @@ export function PdvShiftTab({
                         type="button"
                         variant="ghost"
                         size="sm"
-                        className="h-7 px-2 text-slate-300 hover:text-white"
+                        className="h-7 px-2 text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
                         onClick={() => handleReprint(s)}
                       >
                         <Printer className="w-3.5 h-3.5 mr-1" />
@@ -424,7 +424,7 @@ export function PdvShiftTab({
                           type="button"
                           variant="ghost"
                           size="sm"
-                          className="h-7 px-2 text-red-400 hover:text-red-300"
+                          className="h-7 px-2 text-red-700 dark:text-red-400 hover:text-red-900 dark:hover:text-red-300"
                           onClick={() => handleCancelSale(s)}
                         >
                           <Ban className="w-3.5 h-3.5" />
@@ -438,7 +438,7 @@ export function PdvShiftTab({
           </table>
         </div>
         <Pagination
-          variant="dark"
+          variant="pdv"
           page={salesPage}
           totalPages={salesTotalPages}
           totalItems={salesTotalItems}
@@ -451,11 +451,11 @@ export function PdvShiftTab({
 
       {/* Shift History */}
       {shiftHistory.length > 0 && (
-        <div className="p-5 rounded-2xl bg-slate-800/40 border border-slate-700 space-y-2">
-          <h3 className="text-xs font-bold uppercase text-slate-300">Histórico de Turnos</h3>
+        <div className="p-5 rounded-2xl bg-white dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700 space-y-2">
+          <h3 className="text-xs font-bold uppercase text-slate-700 dark:text-slate-300">Histórico de Turnos</h3>
           <div className="overflow-x-auto">
             <table className="w-full text-xs text-left">
-              <thead className="text-slate-400 border-b border-slate-700">
+              <thead className="text-slate-600 dark:text-slate-400 border-b border-slate-200 dark:border-slate-700">
                 <tr>
                   <th className="py-2">Turno</th>
                   <th className="py-2">Status</th>
@@ -465,7 +465,7 @@ export function PdvShiftTab({
                   <th className="py-2 text-right">Diferença</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800">
+              <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
                 {paginatedShifts.map((sh) => (
                   <tr key={sh.id}>
                     <td className="py-2 font-mono">{sh.shiftNumber}</td>
@@ -488,7 +488,7 @@ export function PdvShiftTab({
             </table>
           </div>
           <Pagination
-            variant="dark"
+            variant="pdv"
             page={shiftsPage}
             totalPages={shiftsTotalPages}
             totalItems={shiftsTotalItems}
@@ -502,38 +502,38 @@ export function PdvShiftTab({
 
       {/* Supply / Bleed Modal */}
       {movementModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
-          <div className="bg-slate-900 border border-slate-700 w-full max-w-md rounded-2xl overflow-hidden">
-            <div className="flex items-center justify-between p-4 border-b border-slate-800">
-              <h3 className="text-sm font-bold text-white">
+        <div className="fixed inset-0 z-50 !mt-0 flex items-center justify-center bg-black/75 p-4">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 w-full max-w-md rounded-2xl overflow-hidden">
+            <div className="flex items-center justify-between p-4 border-b border-slate-200 dark:border-slate-800">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white">
                 {movementModal === 'SUPPLY' ? 'Suprimento de Caixa' : 'Sangria de Caixa'}
               </h3>
-              <button type="button" onClick={() => setMovementModal(null)} className="text-slate-400 hover:text-white">
+              <button type="button" onClick={() => setMovementModal(null)} className="text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white">
                 <X className="w-5 h-5" />
               </button>
             </div>
             <form onSubmit={handleSubmitMovement} className="p-5 space-y-4">
               {movError && (
-                <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/30 text-red-300 text-xs flex items-center gap-2">
+                <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/30 text-red-800 dark:text-red-300 text-xs flex items-center gap-2">
                   <AlertCircle className="w-4 h-4 shrink-0" />
                   <span>{movError}</span>
                 </div>
               )}
               <div className="space-y-1">
-                <Label className="text-xs text-slate-300">Valor</Label>
+                <Label className="text-xs text-slate-700 dark:text-slate-300">Valor</Label>
                 <CurrencyInput
                   value={movAmount}
                   onValueChange={setMovAmount}
-                  className="bg-slate-800 border-slate-700 text-white"
+                  className="bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white"
                 />
               </div>
               <div className="space-y-1">
-                <Label className="text-xs text-slate-300">Observação / Motivo</Label>
+                <Label className="text-xs text-slate-700 dark:text-slate-300">Observação / Motivo</Label>
                 <Input
                   value={movReason}
                   onChange={(e) => setMovReason(e.target.value)}
                   placeholder={movementModal === 'SUPPLY' ? 'Reforço de troco' : 'Retirada para cofre'}
-                  className="bg-slate-800 border-slate-700 text-white"
+                  className="bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white"
                 />
               </div>
               <div className="flex justify-end gap-2">
@@ -551,40 +551,40 @@ export function PdvShiftTab({
 
       {/* Blind Close Modal */}
       {isCloseOpen && currentShift && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
-          <div className="bg-slate-900 border border-slate-700 w-full max-w-md rounded-2xl overflow-hidden">
-            <div className="flex items-center justify-between p-4 border-b border-slate-800">
-              <h3 className="text-sm font-bold text-white">Fechamento Cego de Turno</h3>
-              <button type="button" onClick={() => setIsCloseOpen(false)} className="text-slate-400 hover:text-white">
+        <div className="fixed inset-0 z-50 !mt-0 flex items-center justify-center bg-black/75 p-4">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 w-full max-w-md rounded-2xl overflow-hidden">
+            <div className="flex items-center justify-between p-4 border-b border-slate-200 dark:border-slate-800">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white">Fechamento Cego de Turno</h3>
+              <button type="button" onClick={() => setIsCloseOpen(false)} className="text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white">
                 <X className="w-5 h-5" />
               </button>
             </div>
             <form onSubmit={handleCloseShift} className="p-5 space-y-4">
-              <p className="text-xs text-slate-400">
+              <p className="text-xs text-slate-600 dark:text-slate-400">
                 Conte o dinheiro físico presente na gaveta antes de revelar o saldo calculado pelo sistema.
               </p>
               <div className="space-y-1">
-                <Label className="text-xs text-slate-300">Dinheiro Contado na Gaveta</Label>
+                <Label className="text-xs text-slate-700 dark:text-slate-300">Dinheiro Contado na Gaveta</Label>
                 <CurrencyInput
                   value={countedCash}
                   onValueChange={setCountedCash}
-                  className="bg-slate-800 border-slate-700 text-white"
+                  className="bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white"
                 />
               </div>
               <div className="space-y-1">
-                <Label className="text-xs text-slate-300">Observações de Fechamento</Label>
+                <Label className="text-xs text-slate-700 dark:text-slate-300">Observações de Fechamento</Label>
                 <Input
                   value={closeNotes}
                   onChange={(e) => setCloseNotes(e.target.value)}
                   placeholder="Opcional"
-                  className="bg-slate-800 border-slate-700 text-white"
+                  className="bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white"
                 />
               </div>
               <div className="flex justify-end gap-2">
                 <Button type="button" variant="ghost" onClick={() => setIsCloseOpen(false)}>
                   Cancelar
                 </Button>
-                <Button type="submit" isLoading={isClosing} className="bg-amber-600 hover:bg-amber-500">
+                <Button type="submit" isLoading={isClosing} className="bg-amber-700 dark:bg-amber-600 hover:bg-amber-800 dark:hover:bg-amber-500">
                   Encerrar Turno
                 </Button>
               </div>

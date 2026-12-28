@@ -2,7 +2,7 @@ import * as React from 'react';
 import { cn } from '@/lib/utils/cn';
 
 export interface SkeletonProps extends React.HTMLAttributes<HTMLDivElement> {
-  variant?: 'default' | 'dark';
+  variant?: 'default' | 'pdv';
 }
 
 export function Skeleton({ className, variant = 'default', ...props }: SkeletonProps) {
@@ -10,7 +10,7 @@ export function Skeleton({ className, variant = 'default', ...props }: SkeletonP
     <div
       className={cn(
         'animate-pulse rounded-md',
-        variant === 'dark' ? 'bg-slate-700/60' : 'bg-muted',
+        variant === 'pdv' ? 'bg-slate-200 dark:bg-slate-700/60' : 'bg-muted',
         className
       )}
       {...props}
@@ -326,17 +326,17 @@ export function PdvProductGridSkeleton({ count = 6 }: { count?: number }) {
         <div
           key={idx}
           aria-hidden="true"
-          className="p-3 rounded-xl bg-slate-800/70 border border-slate-700 flex gap-3 items-stretch"
+          className="p-3 rounded-xl bg-white dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 flex gap-3 items-stretch"
         >
-          <Skeleton variant="dark" className="w-14 h-20 rounded-lg shrink-0" />
+          <Skeleton variant="pdv" className="w-14 h-20 rounded-lg shrink-0" />
           <div className="flex-1 flex flex-col justify-between py-0.5 space-y-2">
             <div className="space-y-1.5">
-              <Skeleton variant="dark" className="h-3.5 w-5/6" />
-              <Skeleton variant="dark" className="h-3 w-1/2" />
+              <Skeleton variant="pdv" className="h-3.5 w-5/6" />
+              <Skeleton variant="pdv" className="h-3 w-1/2" />
             </div>
             <div className="flex items-center justify-between gap-2">
-              <Skeleton variant="dark" className="h-4 w-20" />
-              <Skeleton variant="dark" className="h-4 w-12 rounded-full" />
+              <Skeleton variant="pdv" className="h-4 w-20" />
+              <Skeleton variant="pdv" className="h-4 w-12 rounded-full" />
             </div>
           </div>
         </div>
@@ -353,28 +353,28 @@ export function PdvScreenSkeleton() {
       aria-label="Carregando terminal PDV..."
       className="flex-1 p-4 md:p-6 space-y-4"
     >
-      <Skeleton variant="dark" className="h-12 w-full rounded-xl" />
-      <Skeleton variant="dark" className="h-10 w-80 max-w-full rounded-xl" />
+      <Skeleton variant="pdv" className="h-12 w-full rounded-xl" />
+      <Skeleton variant="pdv" className="h-10 w-80 max-w-full rounded-xl" />
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         <div className="lg:col-span-7 space-y-3">
-          <Skeleton variant="dark" className="h-11 w-full rounded-xl" />
+          <Skeleton variant="pdv" className="h-11 w-full rounded-xl" />
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <PdvProductGridSkeleton count={6} />
           </div>
         </div>
         <div className="lg:col-span-5">
-          <div className="rounded-2xl bg-slate-800/70 border border-slate-700 p-4 h-[460px] flex flex-col justify-between">
+          <div className="rounded-2xl bg-white dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 p-4 h-[460px] flex flex-col justify-between">
             <div className="space-y-3">
-              <Skeleton variant="dark" className="h-5 w-40" />
-              <Skeleton variant="dark" className="h-16 w-full rounded-xl" />
-              <Skeleton variant="dark" className="h-16 w-full rounded-xl" />
+              <Skeleton variant="pdv" className="h-5 w-40" />
+              <Skeleton variant="pdv" className="h-16 w-full rounded-xl" />
+              <Skeleton variant="pdv" className="h-16 w-full rounded-xl" />
             </div>
-            <div className="space-y-3 pt-4 border-t border-slate-700">
+            <div className="space-y-3 pt-4 border-t border-slate-200 dark:border-slate-700">
               <div className="flex justify-between">
-                <Skeleton variant="dark" className="h-4 w-24" />
-                <Skeleton variant="dark" className="h-6 w-28" />
+                <Skeleton variant="pdv" className="h-4 w-24" />
+                <Skeleton variant="pdv" className="h-6 w-28" />
               </div>
-              <Skeleton variant="dark" className="h-11 w-full rounded-xl" />
+              <Skeleton variant="pdv" className="h-11 w-full rounded-xl" />
             </div>
           </div>
         </div>
