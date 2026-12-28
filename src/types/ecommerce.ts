@@ -25,6 +25,36 @@ export type OrderStatus =
 
 export type PaymentStatus = 'PENDENTE' | 'PAGO' | 'RECUSADO' | 'CANCELADO' | 'ESTORNADO';
 
+export type OrderType = 'LOJA_ONLINE' | 'VENDA_A_PRAZO' | 'CONSIGNADA' | 'DOACAO';
+
+export type DonationStatus = 'SOLICITADA' | 'APROVADA' | 'RECUSADA';
+
+export interface DonationRequest {
+  id: string;
+  customerName: string;
+  customerEmail: string;
+  customerDocument: string;
+  customerPhone?: string | null;
+  skuId: string;
+  skuCode: string;
+  productTitle: string;
+  quantity: number;
+  digital: boolean;
+  message?: string | null;
+  shippingCarrier?: ShippingCarrier | null;
+  shippingService?: ShippingService | null;
+  shippingAmount: number;
+  shippingAddressFormatted?: string | null;
+  status: DonationStatus;
+  rejectionReason?: string | null;
+  decidedBy?: string | null;
+  decidedAt?: string | null;
+  orderId?: string | null;
+  createdAt: string;
+  /** Só na resposta da aprovação ou da recusa */
+  email?: EmailResult | null;
+}
+
 export type BudgetStatus =
   | 'RASCUNHO'
   | 'AGUARDANDO_APROVACAO'
@@ -142,6 +172,9 @@ export interface Order {
   shippedAt?: string | null;
   deliveredAt?: string | null;
   canceledAt?: string | null;
+  orderType?: OrderType;
+  /** Só na resposta do despacho de venda a prazo */
+  boletoEmail?: EmailResult | null;
 }
 
 export interface BudgetItem {
@@ -179,6 +212,38 @@ export interface CorporateBudget {
   items: BudgetItem[];
   createdAt: string;
   approvedAt?: string | null;
+  companyId?: string | null;
+  shippingAddressFormatted?: string | null;
+  mirrorSentAt?: string | null;
+  lockReleaseReason?: string | null;
+  lockReleasedAt?: string | null;
+  saleType?: OrderType;
+  approvalLinkExpiresAt?: string | null;
+  buyerDecisionName?: string | null;
+  buyerDecisionAt?: string | null;
+}
+
+/** Situação do CPF/CNPJ na trava de inadimplência */
+export interface CreditStatus {
+  blocked: boolean;
+  openAmount: number;
+  openInvoices: Array<{
+    orderId: string;
+    orderNumber: string;
+    amount: number;
+    dueDate?: string | null;
+    overdue: boolean;
+  }>;
+}
+
+export interface EmailResult {
+  sent: boolean;
+  to: string;
+  message: string;
+  subject: string;
+  body: string;
+  /** Link de aprovação do comprador */
+  link?: string | null;
 }
 
 export interface CreateBudgetRequest {
@@ -200,4 +265,7 @@ export interface CreateBudgetRequest {
     discount?: number;
   }>;
   notes?: string;
+  companyId?: string;
+  shippingAddress: ShippingAddress;
+  saleType?: OrderType;
 }

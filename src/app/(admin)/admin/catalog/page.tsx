@@ -12,6 +12,7 @@ import { resolveSkuAvailableStock, isDigitalSku } from '@/lib/utils/catalogHelpe
 import type {
   Product,
   Sku,
+  SkuDistribution,
   Category,
   Author,
   Publisher,
@@ -508,6 +509,28 @@ export default function CatalogPage() {
       );
     } catch {
       setStatusError(`Não foi possível ${active ? 'reativar' : 'desativar'} "${prod.title}". Tente novamente.`);
+    } finally {
+      setTogglingId(null);
+    }
+  };
+
+  const handleSkuDistribution = async (prod: Product, sku: Sku, distribution: SkuDistribution) => {
+    setTogglingId(sku.id);
+    setStatusError(null);
+    try {
+      await catalogApi.setSkuDistribution(sku.id, distribution);
+      setProducts((prev) =>
+        prev.map((p) =>
+          p.id === prod.id
+            ? { ...p, skus: p.skus.map((s) => (s.id === sku.id ? { ...s, distribution } : s)) }
+            : p
+        )
+      );
+    } catch (err) {
+      setStatusError(
+        (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
+          `Não foi possível mudar a variação ${sku.skuCode}. Tente novamente.`
+      );
     } finally {
       setTogglingId(null);
     }
@@ -1571,6 +1594,21 @@ export default function CatalogPage() {
                                       >
                                         Estoque: <strong>{stockQty}</strong>
                                       </span>
+                                    )}
+                                    {!isKitProduct(prod) && (
+                                      <select
+                                        aria-label={`Como oferecer a variação ${sku.skuCode}`}
+                                        disabled={togglingId === sku.id}
+                                        value={sku.distribution || 'VENDA'}
+                                        onChange={(e) =>
+                                          handleSkuDistribution(prod, sku, e.target.value as SkuDistribution)
+                                        }
+                                        className="bg-transparent text-[11px] text-foreground border border-border rounded px-1 py-0.5"
+                                      >
+                                        <option value="VENDA">À venda</option>
+                                        <option value="DOACAO">Para doação</option>
+                                        {isDigital && <option value="DOWNLOAD_GRATUITO">Download gratuito</option>}
+                                      </select>
                                     )}
                                     {!isKitProduct(prod) && (
                                       <button

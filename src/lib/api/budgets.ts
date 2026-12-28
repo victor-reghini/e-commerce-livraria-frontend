@@ -1,5 +1,5 @@
 import { apiClient } from './client';
-import type { CorporateBudget, CreateBudgetRequest } from '@/types/ecommerce';
+import type { CorporateBudget, CreateBudgetRequest, CreditStatus, EmailResult } from '@/types/ecommerce';
 
 export const budgetsApi = {
   async listBudgets(page = 0, size = 50): Promise<CorporateBudget[]> {
@@ -16,6 +16,25 @@ export const budgetsApi = {
 
   async createBudget(payload: CreateBudgetRequest): Promise<CorporateBudget> {
     const response = await apiClient.post<CorporateBudget>('/api/v1/budgets', payload);
+    return response.data;
+  },
+
+  async creditStatus(document: string): Promise<CreditStatus> {
+    const response = await apiClient.get<CreditStatus>('/api/v1/budgets/credit-status', {
+      params: { document },
+    });
+    return response.data;
+  },
+
+  async releaseLock(id: string, reason: string): Promise<CorporateBudget> {
+    const response = await apiClient.post<CorporateBudget>(`/api/v1/budgets/${id}/release-lock`, {
+      reason,
+    });
+    return response.data;
+  },
+
+  async sendMirror(id: string): Promise<EmailResult> {
+    const response = await apiClient.post<EmailResult>(`/api/v1/budgets/${id}/send-mirror`);
     return response.data;
   },
 

@@ -8,6 +8,7 @@ import type {
   BundleType,
   EbookMetadata,
   Sku,
+  SkuDistribution,
   KitVirtualStock,
   FiscalDecomposition,
   ImportSpreadsheetResult,
@@ -217,6 +218,10 @@ export const catalogApi = {
   /** Coloca ou tira a variação de venda, na loja e no PDV. */
   async setSkuActive(skuId: string, active: boolean): Promise<void> {
     await apiClient.patch(`/api/v1/products/skus/${skuId}/status`, null, { params: { active } });
+  },
+
+  async setSkuDistribution(skuId: string, value: SkuDistribution): Promise<void> {
+    await apiClient.patch(`/api/v1/products/skus/${skuId}/distribution`, null, { params: { value } });
   },
 
   async deleteSku(skuId: string): Promise<void> {

@@ -228,6 +228,13 @@ export function removeEbookComplementKey(
 }
 
 /** Variação mostrada por padrão na vitrine: a primeira à venda (ou a primeira, se nenhuma estiver). */
+/** Etiqueta da variação que não é vendida: para doação ou para download gratuito. */
+export function distributionLabel(sku?: Pick<Sku, 'distribution'> | null): string | null {
+  if (sku?.distribution === 'DOACAO') return 'Para doação';
+  if (sku?.distribution === 'DOWNLOAD_GRATUITO') return 'Download gratuito';
+  return null;
+}
+
 export function defaultSku(product: Pick<Product, 'skus'>): Sku | undefined {
   return product.skus?.find((s) => s.active !== false) ?? product.skus?.[0];
 }
