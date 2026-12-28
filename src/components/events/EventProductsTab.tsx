@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { fairEventsApi } from '@/lib/api/events';
 import { stockApi } from '@/lib/api/stock';
 import { formatCurrencyBRL } from '@/lib/utils/formatters';
@@ -12,7 +12,9 @@ import { CurrencyInput } from '@/components/ui/currency-input';
 import { Label } from '@/components/ui/label';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
+import { LoadError } from '@/components/ui/load-error';
 import { Pagination, usePagination } from '@/components/ui/pagination';
+import { stockQtyLabel, stockQueryBlock, type QueryState } from '@/lib/utils/loadFailures';
 import {
   Plus,
   Edit2,
@@ -82,6 +84,8 @@ export function EventProductsTab({
     detail.originCompanyId || mainStockCompanies[0]?.id || ''
   );
   const [originStockMap, setOriginStockMap] = useState<Record<string, number>>({});
+  const [originStockQuery, setOriginStockQuery] = useState<QueryState>('loading');
+  const originStockSeq = useRef(0);
   const [selectedSkuId, setSelectedSkuId] = useState('');
   const [addPrice, setAddPrice] = useState(0);
   const [addQty, setAddQty] = useState(1);
@@ -158,12 +162,13 @@ export function EventProductsTab({
 
   const loadOriginStock = async (compId: string) => {
     if (!compId) return;
-    try {
-      const map = await stockApi.getCompanyAvailableStock(compId);
-      setOriginStockMap(map);
-    } catch {
-      setOriginStockMap({});
-    }
+    const seq = ++originStockSeq.current;
+    setOriginStockQuery('loading');
+    const map = await stockApi.getCompanyAvailableStock(compId).catch(() => null);
+    if (seq !== originStockSeq.current) return; // resposta de uma origem que já mudou
+    setOriginStockMap(map ?? {});
+    setOriginStockQuery(map ? 'ok' : 'failed');
+    setAddQtyError(null);
   };
 
   const handleOpenAddModal = async () => {
@@ -185,6 +190,11 @@ export function EventProductsTab({
     if (!selectedSkuId || addQty < 1) return;
     const sku = skuCatalog.find((s) => s.id === selectedSkuId);
     if (!sku) return;
+    const blocked = stockQueryBlock(originStockQuery);
+    if (blocked) {
+      setAddQtyError(blocked);
+      return;
+    }
     const avail = originStockMap[sku.id] ?? 0;
     const already = stagedItems.find((i) => i.skuId === sku.id)?.quantity ?? 0;
     if (avail <= 0) {
@@ -628,6 +638,13 @@ export function EventProductsTab({
                 </select>
               </div>
 
+              {originStockQuery === 'failed' && originId && (
+                <LoadError
+                  message="Não foi possível consultar o estoque da origem."
+                  onRetry={() => loadOriginStock(originId)}
+                />
+              )}
+
               <div className="p-4 rounded-xl border border-dashed border-border bg-muted/20 space-y-3">
                 <div className="space-y-1.5">
                   <Label className="text-xs">Buscar / Selecionar Livro</Label>
@@ -652,7 +669,7 @@ export function EventProductsTab({
                     <option value="">Selecione um SKU...</option>
                     {filteredCatalog.map((s) => (
                       <option key={s.id} value={s.id}>
-                        {s.skuCode} — {s.title.slice(0, 48)} ({formatCurrencyBRL(s.price)} • Disp: {originStockMap[s.id] ?? 0} un)
+                        {s.skuCode} — {s.title.slice(0, 48)} ({formatCurrencyBRL(s.price)} • Disp: {stockQtyLabel(originStockQuery, originStockMap[s.id])})
                       </option>
                     ))}
                   </select>
@@ -669,6 +686,7 @@ export function EventProductsTab({
                       type="number"
                       min={maxStageAddable > 0 ? 1 : 0}
                       max={Math.max(1, maxStageAddable)}
+                      disabled={originStockQuery !== 'ok'}
                       value={addQty}
                       onFocus={(e) => e.currentTarget.select()}
                       onChange={(e) => {
@@ -683,8 +701,8 @@ export function EventProductsTab({
                       }}
                       className={`h-9 text-xs ${addQtyError ? 'border-destructive' : ''}`}
                     />
-                    <p className={`text-[10px] ${selectedOriginAvail === 0 ? 'text-destructive' : 'text-muted-foreground'}`}>
-                      Disponível: {maxStageAddable} un
+                    <p className={`text-[10px] ${originStockQuery === 'ok' && selectedOriginAvail === 0 ? 'text-destructive' : 'text-muted-foreground'}`}>
+                      Disponível: {stockQtyLabel(originStockQuery, maxStageAddable)}
                     </p>
                     {addQtyError && <p className="text-[10px] text-destructive">{addQtyError}</p>}
                   </div>
@@ -733,6 +751,7 @@ export function EventProductsTab({
                                   type="number"
                                   min={1}
                                   max={Math.max(1, avail)}
+                                  disabled={originStockQuery !== 'ok'}
                                   value={item.quantity}
                                   onFocus={(e) => e.currentTarget.select()}
                                   onChange={(e) => {
@@ -744,7 +763,7 @@ export function EventProductsTab({
                                   }}
                                   className="w-20 ml-auto h-8 text-right text-xs"
                                 />
-                                <div className="text-[10px] text-muted-foreground">Disp: {avail}</div>
+                                <div className="text-[10px] text-muted-foreground">Disp: {stockQtyLabel(originStockQuery, avail)}</div>
                               </td>
                               <td className="p-2 text-right">
                                 <button

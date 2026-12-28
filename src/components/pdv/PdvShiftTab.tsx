@@ -5,6 +5,7 @@ import { posApi } from '@/lib/api/pos';
 import { formatCurrencyBRL, formatDate } from '@/lib/utils/formatters';
 import { openPrintableThermalReceipt } from '@/lib/utils/thermalReceiptPrint';
 import type { CashShift, PosSale } from '@/types/pos';
+import type { QueryState } from '@/lib/utils/loadFailures';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { CurrencyInput } from '@/components/ui/currency-input';
@@ -29,6 +30,9 @@ interface PdvShiftTabProps {
   currentShift: CashShift | null;
   shiftHistory: CashShift[];
   recentSales: PosSale[];
+  /** Sem 'ok', a falta de turno não quer dizer caixa fechado. */
+  shiftQuery: QueryState;
+  salesFailed: boolean;
   onShiftChanged: (nextShift: CashShift | null) => void;
   onRefreshAll: () => void;
   onError: (msg: string) => void;
@@ -51,6 +55,8 @@ export function PdvShiftTab({
   currentShift,
   shiftHistory,
   recentSales,
+  shiftQuery,
+  salesFailed,
   onShiftChanged,
   onRefreshAll,
   onError,
@@ -181,33 +187,53 @@ export function PdvShiftTab({
     <div className="space-y-6">
       {!currentShift ? (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <form
-            onSubmit={handleOpenShift}
-            className="p-6 rounded-2xl bg-white dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 space-y-4"
-          >
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-blue-500/20 text-blue-700 dark:text-blue-400 flex items-center justify-center">
-                <Coins className="w-5 h-5" />
-              </div>
-              <div>
-                <h2 className="text-base font-bold text-slate-900 dark:text-white">Abrir Novo Turno de Caixa</h2>
-                <p className="text-xs text-slate-600 dark:text-slate-400">Unidade: {companyName}</p>
-              </div>
+          {shiftQuery !== 'ok' ? (
+            <div className="p-6 rounded-2xl bg-white dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 space-y-3">
+              <h2 className="text-base font-bold text-slate-900 dark:text-white">
+                {shiftQuery === 'loading' && isOnline ? 'Consultando o turno...' : 'Turno não consultado'}
+              </h2>
+              {(shiftQuery === 'failed' || !isOnline) && (
+                <p className="text-xs text-slate-600 dark:text-slate-400">
+                  {isOnline
+                    ? 'Não foi possível saber se há um turno aberto nesta unidade. As vendas continuam funcionando; para abrir, fechar ou movimentar o caixa, tente novamente.'
+                    : 'Sem conexão, não dá para saber se há um turno aberto. As vendas ficam guardadas no aparelho e são enviadas quando a conexão voltar.'}
+                </p>
+              )}
+              {shiftQuery === 'failed' && isOnline && (
+                <Button type="button" onClick={onRefreshAll} className="bg-blue-600 hover:bg-blue-500">
+                  Tentar novamente
+                </Button>
+              )}
             </div>
+          ) : (
+            <form
+              onSubmit={handleOpenShift}
+              className="p-6 rounded-2xl bg-white dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 space-y-4"
+            >
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-blue-500/20 text-blue-700 dark:text-blue-400 flex items-center justify-center">
+                  <Coins className="w-5 h-5" />
+                </div>
+                <div>
+                  <h2 className="text-base font-bold text-slate-900 dark:text-white">Abrir Novo Turno de Caixa</h2>
+                  <p className="text-xs text-slate-600 dark:text-slate-400">Unidade: {companyName}</p>
+                </div>
+              </div>
 
-            <div className="space-y-1.5">
-              <Label className="text-xs text-slate-700 dark:text-slate-300">Fundo de Troco Inicial</Label>
-              <CurrencyInput
-                value={openingCash}
-                onValueChange={setOpeningCash}
-                className="bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white h-10"
-              />
-            </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs text-slate-700 dark:text-slate-300">Fundo de Troco Inicial</Label>
+                <CurrencyInput
+                  value={openingCash}
+                  onValueChange={setOpeningCash}
+                  className="bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white h-10"
+                />
+              </div>
 
-            <Button type="submit" isLoading={isOpening} className="w-full bg-blue-600 hover:bg-blue-500">
-              Abrir Turno de Caixa
-            </Button>
-          </form>
+              <Button type="submit" isLoading={isOpening} className="w-full bg-blue-600 hover:bg-blue-500">
+                Abrir Turno de Caixa
+              </Button>
+            </form>
+          )}
 
           {lastClosedShift && (
             <div className="p-6 rounded-2xl bg-white dark:bg-slate-800/70 border border-emerald-500/30 space-y-3 text-xs">
@@ -385,7 +411,7 @@ export function PdvShiftTab({
               {recentSales.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="py-6 text-center text-slate-600 dark:text-slate-500">
-                    Nenhuma venda recente registrada.
+                    {salesFailed ? 'As vendas recentes não foram carregadas.' : 'Nenhuma venda recente registrada.'}
                   </td>
                 </tr>
               ) : (

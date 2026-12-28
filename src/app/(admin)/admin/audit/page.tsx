@@ -20,7 +20,9 @@ import { apiErrorMessage } from '@/lib/utils/apiError';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { LoadError } from '@/components/ui/load-error';
 import { TableCardSkeleton } from '@/components/ui/skeleton';
+import { trackLoadFailures } from '@/lib/utils/loadFailures';
 import {
   Activity,
   ChevronLeft,
@@ -91,13 +93,18 @@ export default function AuditAdminPage() {
   const [actuatorHealth, setActuatorHealth] = useState<ActuatorHealthInfo | null>(null);
   const [promSnapshot, setPromSnapshot] = useState<PrometheusMetricsSnapshot | null>(null);
 
+  const [filtersError, setFiltersError] = useState<string | null>(null);
+  const [telemetryError, setTelemetryError] = useState<string | null>(null);
+
   const loadMetadata = useCallback(async () => {
+    const { orElse, message } = trackLoadFailures();
     const [actions, resources] = await Promise.all([
-      auditApi.listActions().catch(() => [] as string[]),
-      auditApi.listResourceTypes().catch(() => [] as string[]),
+      orElse('ações', auditApi.listActions(), null),
+      orElse('recursos', auditApi.listResourceTypes(), null),
     ]);
-    setAvailableActions(Array.isArray(actions) ? actions : []);
-    setAvailableResources(Array.isArray(resources) ? resources : []);
+    if (Array.isArray(actions)) setAvailableActions(actions);
+    if (Array.isArray(resources)) setAvailableResources(resources);
+    setFiltersError(message('Os filtros abaixo estão incompletos.'));
   }, []);
 
   const [logsError, setLogsError] = useState<string | null>(null);
@@ -131,13 +138,15 @@ export default function AuditAdminPage() {
 
   const loadTelemetry = useCallback(async () => {
     setLoadingTelemetry(true);
+    const { orElse, message } = trackLoadFailures();
     try {
       const [sumRes, healthRes, actuatorRes, promText] = await Promise.all([
-        auditApi.getObservabilitySummary().catch(() => null),
-        auditApi.getApiHealth().catch(() => null),
-        auditApi.getActuatorHealth().catch(() => null),
-        auditApi.getPrometheusMetricsText().catch(() => ''),
+        orElse('totais de pedidos e vendas', auditApi.getObservabilitySummary(), null),
+        orElse('situação da API', auditApi.getApiHealth(), null),
+        orElse('saúde dos serviços', auditApi.getActuatorHealth(), null),
+        orElse('métricas', auditApi.getPrometheusMetricsText(), ''),
       ]);
+      setTelemetryError(message('Os cartões sem valor não foram consultados.'));
       setSummary(sumRes);
       setApiHealth(healthRes);
       setActuatorHealth(actuatorRes);
@@ -228,7 +237,7 @@ export default function AuditAdminPage() {
           onClick={() => setActiveTab('AUDIT')}
         >
           <ShieldCheck className="w-4 h-4 mr-1.5" />
-          Trilha de Auditoria ({totalElements})
+          Trilha de Auditoria{logsError ? '' : ` (${totalElements})`}
         </Button>
         <Button
           size="sm"
@@ -257,6 +266,8 @@ export default function AuditAdminPage() {
               Append-Only
             </Badge>
           </div>
+
+          <LoadError message={filtersError} onRetry={loadMetadata} />
 
           {/* Filters */}
           <Card>
@@ -455,6 +466,8 @@ export default function AuditAdminPage() {
 
       {activeTab === 'OBSERVABILITY' && (
         <div className="space-y-6">
+          <LoadError message={telemetryError} />
+
           {/* Health & Loom Virtual Threads */}
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
             <Card>

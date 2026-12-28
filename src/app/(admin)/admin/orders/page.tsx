@@ -20,7 +20,7 @@ import type { PosSale } from '@/types/pos';
 import type { FiscalInvoice } from '@/types/fiscal';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { apiErrorStatus } from '@/lib/utils/apiError';
+import { trackLoadFailures } from '@/lib/utils/loadFailures';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -348,13 +348,7 @@ export default function UnifiedOrdersAdminPage() {
 
   const loadAll = useCallback(async () => {
     setIsLoading(true);
-    const failed = new Set<string>();
-    const orElse = <T, F>(label: string, request: Promise<T>, empty: F): Promise<T | F> =>
-      request.catch((err: unknown) => {
-        // 403: a pessoa não tem acesso a essa parte; não é falha
-        if (apiErrorStatus(err) !== 403) failed.add(label);
-        return empty;
-      });
+    const { orElse, message } = trackLoadFailures();
     try {
       const [orderList, budgetList, eventSummaries, companyList, invoiceList] = await Promise.all([
         orElse('pedidos da loja', ecommerceApi.listOrders(0, 200), [] as Order[]),
@@ -554,11 +548,7 @@ export default function UnifiedOrdersAdminPage() {
       );
       setRecords(unified);
     } finally {
-      setLoadError(
-        failed.size > 0
-          ? `Não foi possível carregar: ${[...failed].join(', ')}. A lista e os totais abaixo estão incompletos.`
-          : null
-      );
+      setLoadError(message('A lista e os totais abaixo estão incompletos.'));
       setIsLoading(false);
     }
   }, []);

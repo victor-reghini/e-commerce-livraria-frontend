@@ -11,6 +11,15 @@ e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 > Publique **depois** do backend. Guias de uso para a equipe: `deploy/docs/ADMIN.md` §16, no repositório do backend.
 
+### Aviso quando uma consulta falha
+- **Corrigido:** o PDV mostrava o caixa como fechado quando a consulta do turno falhava. Agora mantém o último turno conhecido da unidade ou diz "Turno não consultado", com opção de tentar de novo. Sem conexão, segue com o que está guardado no aparelho, sem aviso de falha.
+- **Corrigido:** Catálogo, Estoque e Feiras & Stands mostravam estoque 0 quando a consulta falhava. Agora mostram "não consultado", e a inclusão de itens em remessa ou evento espera o saldo.
+- **Corrigido:** a busca de nota por chave só responde "nenhuma encontrada" quando a nota não existe.
+- **Corrigido:** o simulador de frete mostra o motivo da falha e não chama de "Grátis" a transportadora que não respondeu.
+- **Corrigido:** Orçamentos, Promoções, Fiscal, Auditoria e Pagamentos avisam o que não carregou. No orçamento, isso inclui a consulta de boletos em aberto do cliente.
+- **Corrigido:** na loja, a vitrine, a página do livro, a doação e a conta do cliente separam "não existe" de "não carregou".
+- **Interno:** as telas usam `trackLoadFailures` (`src/lib/utils/loadFailures.ts`) e o componente `LoadError`. Resposta 403 não conta como falha: a pessoa só não tem acesso àquela parte.
+
 ### Livro desativado ou sem saldo no PDV
 - **Alterado:** livro desativado aparece na busca do PDV com o aviso "Desativado: só para consulta" e o estoque da filial. Não entra no cupom.
 - **Corrigido:** a busca escondia livros sem saldo. Agora aparecem com "Est: 0".

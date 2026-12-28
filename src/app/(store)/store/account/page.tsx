@@ -15,7 +15,10 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Pagination, usePagination } from '@/components/ui/pagination';
+import { LoadError } from '@/components/ui/load-error';
 import { ListCardsSkeleton } from '@/components/ui/skeleton';
+import { apiErrorStatus } from '@/lib/utils/apiError';
+import { trackLoadFailures } from '@/lib/utils/loadFailures';
 import {
   BookOpen,
   Download,
@@ -39,20 +42,32 @@ export default function CustomerAccountPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   const [authRequired, setAuthRequired] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [failed, setFailed] = useState({ orders: false, ebooks: false });
 
   const loadAccountData = async () => {
     setIsLoading(true);
     setAuthRequired(false);
+    const { orElse, message } = trackLoadFailures();
     try {
       const [ordersRes, productsRes, donationsRes] = await Promise.all([
-        ecommerceApi.listMyOrders(0, 50).catch((err) => {
-          const st = err?.response?.status;
-          if (st === 401 || st === 403) setAuthRequired(true);
-          return [] as Order[];
-        }),
-        ecommerceApi.listStoreProducts({ size: 200 }).catch(() => [] as Product[]),
-        isAuthenticated ? donationsApi.listMine().catch(() => [] as DonationRequest[]) : ([] as DonationRequest[]),
+        orElse(
+          'seus pedidos',
+          ecommerceApi.listMyOrders(0, 50).catch((err: unknown) => {
+            const status = apiErrorStatus(err);
+            if (status !== 401 && status !== 403) throw err;
+            setAuthRequired(true);
+            return [] as Order[];
+          }),
+          null
+        ),
+        orElse('os e-books', ecommerceApi.listStoreProducts({ size: 200 }), null),
+        isAuthenticated
+          ? orElse('suas solicitações de doação', donationsApi.listMine(), [] as DonationRequest[])
+          : ([] as DonationRequest[]),
       ]);
+      setLoadError(message());
+      setFailed({ orders: !ordersRes, ebooks: !productsRes });
       setDonations(donationsRes);
 
       setOrders(Array.isArray(ordersRes) ? ordersRes : []);
@@ -155,7 +170,7 @@ export default function CustomerAccountPage() {
             onClick={() => setTab('orders')}
           >
             <Package className="w-4 h-4 mr-1.5" />
-            Meus Pedidos ({orders.length})
+            Meus Pedidos{failed.orders ? '' : ` (${orders.length})`}
           </Button>
           <Button
             size="sm"
@@ -163,10 +178,12 @@ export default function CustomerAccountPage() {
             onClick={() => setTab('ebooks')}
           >
             <BookOpen className="w-4 h-4 mr-1.5" />
-            Biblioteca E-books ({catalogEbooks.length})
+            Biblioteca E-books{failed.ebooks ? '' : ` (${catalogEbooks.length})`}
           </Button>
         </div>
       </div>
+
+      <LoadError message={loadError} onRetry={loadAccountData} />
 
       {tab === 'orders' && (
         <div className="space-y-4">
@@ -239,7 +256,7 @@ export default function CustomerAccountPage() {
               ) : filteredOrders.length === 0 ? (
                 <Card>
                   <CardContent className="p-8 text-center text-xs text-muted-foreground">
-                    Nenhum pedido encontrado.
+                    {failed.orders ? 'Seus pedidos não foram carregados.' : 'Nenhum pedido encontrado.'}
                   </CardContent>
                 </Card>
               ) : (

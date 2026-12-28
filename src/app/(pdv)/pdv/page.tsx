@@ -1,6 +1,6 @@
 'use client';
 
-import React, { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useAuthStore } from '@/lib/stores/authStore';
@@ -9,6 +9,7 @@ import { posApi } from '@/lib/api/pos';
 import { pdvDb, type LocalCatalogItem, type LocalOfflineSale } from '@/lib/db';
 import { canOperateBranch } from '@/lib/utils/branches';
 import { getEventPriceMap } from '@/lib/utils/eventPricing';
+import type { QueryState } from '@/lib/utils/loadFailures';
 import { storeToday, withPriceOfDay } from '@/lib/utils/promotion';
 import type { Company } from '@/types/stock';
 import type { CashShift, PosSale } from '@/types/pos';
@@ -68,6 +69,15 @@ function PdvWorkspaceContent() {
   const [shiftHistory, setShiftHistory] = useState<CashShift[]>([]);
   const [recentSales, setRecentSales] = useState<PosSale[]>([]);
 
+  // Consultas que falharam com o caixa conectado. Sem conexão, o PDV trabalha com o que está guardado.
+  const [shiftQuery, setShiftQuery] = useState<QueryState>('loading');
+  const [companiesFailed, setCompaniesFailed] = useState(false);
+  const [catalogFailed, setCatalogFailed] = useState(false);
+  const [listsFailed, setListsFailed] = useState({ shifts: false, sales: false });
+  const [companiesAttempt, setCompaniesAttempt] = useState(0);
+  const shiftCompany = useRef('');
+  const shiftSeq = useRef(0);
+
   const [offlineSales, setOfflineSales] = useState<LocalOfflineSale[]>([]);
   const [isSyncingSales, setIsSyncingSales] = useState(false);
 
@@ -125,6 +135,7 @@ function PdvWorkspaceContent() {
         if (!active) return;
         const arr = (Array.isArray(list) ? list : []).filter((c) => canOperateBranch(user, c.id));
         setCompanies(arr);
+        setCompaniesFailed(false);
         const onlyActive = arr.filter((c) => c.active);
         const picked =
           (requestedCompanyId && arr.some((c) => c.id === requestedCompanyId)
@@ -138,6 +149,8 @@ function PdvWorkspaceContent() {
           '';
         setSelectedCompanyId(picked);
       } catch {
+        if (!active) return;
+        setCompaniesFailed(true);
         const fallback = requestedCompanyId || activeBranchId || '';
         setSelectedCompanyId(fallback);
       }
@@ -146,7 +159,7 @@ function PdvWorkspaceContent() {
     return () => {
       active = false;
     };
-  }, [requestedCompanyId, activeBranchId, user]);
+  }, [requestedCompanyId, activeBranchId, user, companiesAttempt]);
 
   const syncCatalogForCompany = useCallback(
     async (compId: string) => {
@@ -192,8 +205,10 @@ function PdvWorkspaceContent() {
         });
 
         setLastSyncAt(nowIso);
+        setCatalogFailed(false);
       } catch {
-        // Keep local cache if offline
+        // Continua com o que está guardado no aparelho
+        setCatalogFailed(true);
       } finally {
         setIsSyncingCatalog(false);
         await loadLocalState(compId);
@@ -204,19 +219,31 @@ function PdvWorkspaceContent() {
 
   const loadShiftAndSales = useCallback(
     async (compId: string) => {
-      if (!compId || !isOnline) return;
-      try {
-        const [cur, shifts, sales] = await Promise.all([
-          posApi.getCurrentShift(compId).catch(() => null),
-          posApi.listShifts(compId, 0, 10).catch(() => []),
-          posApi.listSales({ companyId: compId, page: 0, size: 25 }).catch(() => []),
-        ]);
-        setCurrentShift(cur);
-        setShiftHistory(shifts);
-        setRecentSales(sales);
-      } catch {
-        // Ignore offline errors
+      if (!compId) return;
+      // Turno e listas de outra unidade não valem para esta
+      if (shiftCompany.current !== compId) {
+        shiftCompany.current = compId;
+        shiftSeq.current++;
+        setCurrentShift(null);
+        setShiftHistory([]);
+        setRecentSales([]);
+        setShiftQuery('loading');
+        setListsFailed({ shifts: false, sales: false });
       }
+      if (!isOnline) return;
+      const seq = ++shiftSeq.current;
+      const [cur, shifts, sales] = await Promise.all([
+        posApi.getCurrentShift(compId).catch(() => undefined),
+        posApi.listShifts(compId, 0, 10).catch(() => null),
+        posApi.listSales({ companyId: compId, page: 0, size: 25 }).catch(() => null),
+      ]);
+      if (seq !== shiftSeq.current) return;
+      // Falha não é caixa fechado: fica o último turno conhecido desta unidade
+      if (cur !== undefined) setCurrentShift(cur);
+      setShiftQuery(cur !== undefined ? 'ok' : 'failed');
+      if (shifts) setShiftHistory(shifts);
+      if (sales) setRecentSales(sales);
+      setListsFailed({ shifts: !shifts, sales: !sales });
     },
     [isOnline]
   );
@@ -311,6 +338,36 @@ function PdvWorkspaceContent() {
     }
   }, [isOnline, flushOfflineQueue]);
 
+  const handleShiftChanged = (next: CashShift | null) => {
+    setCurrentShift(next);
+    setShiftQuery('ok');
+  };
+
+  const retryLoads = () => {
+    if (companiesFailed) setCompaniesAttempt((n) => n + 1);
+    if (!selectedCompanyId) return;
+    if (catalogFailed) syncCatalogForCompany(selectedCompanyId);
+    loadShiftAndSales(selectedCompanyId);
+  };
+
+  const failedLoads = [
+    companiesFailed && 'unidades',
+    shiftQuery === 'failed' && 'turno do caixa',
+    catalogFailed && 'preços e saldos',
+    listsFailed.sales && 'vendas recentes',
+    listsFailed.shifts && 'histórico de turnos',
+  ].filter(Boolean);
+
+  const shiftLabel = currentShift
+    ? `Turno ${currentShift.shiftNumber} Aberto`
+    : shiftQuery === 'ok'
+      ? 'Turno Automático / Fechado'
+      : !isOnline
+        ? 'Sem conexão: turno não consultado'
+        : shiftQuery === 'failed'
+          ? 'Turno não consultado'
+          : 'Consultando turno...';
+
   const pendingOfflineCount = offlineSales.filter((s) => !s.synced).length;
   const companyDisplayName = selectedCompany?.name || 'Unidade / Balcão';
   const isEventLocation = Boolean(selectedCompany && !selectedCompany.headquarters);
@@ -327,7 +384,7 @@ function PdvWorkspaceContent() {
             <h1 className="font-bold text-lg leading-tight text-slate-900 dark:text-white">PDV Móvel & Balcão</h1>
             <p className="text-xs text-slate-600 dark:text-slate-400">
               Operador: {user?.name || 'Usuário'} •{' '}
-              {currentShift ? `Turno ${currentShift.shiftNumber} Aberto` : 'Turno Automático / Fechado'}
+              {shiftLabel}
             </p>
           </div>
         </div>
@@ -450,6 +507,23 @@ function PdvWorkspaceContent() {
         </span>
       </div>
 
+      {isOnline && failedLoads.length > 0 && (
+        <div
+          role="alert"
+          className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/40 text-amber-900 dark:text-amber-200 text-xs flex flex-wrap items-center justify-between gap-2"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>
+              Não foi possível consultar: {failedLoads.join(', ')}. O que aparece na tela pode estar desatualizado.
+            </span>
+          </div>
+          <button type="button" onClick={retryLoads} className="underline font-semibold">
+            Tentar novamente
+          </button>
+        </div>
+      )}
+
       {errorMsg && (
         <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-red-800 dark:text-red-300 text-xs flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -484,6 +558,7 @@ function PdvWorkspaceContent() {
           isEventLocation={isEventLocation}
           catalogItems={catalogItems}
           isLoadingCatalog={isSyncingCatalog}
+          catalogFailed={isOnline && catalogFailed}
           currentShift={currentShift}
           onSaleCompleted={() => {
             loadLocalState(selectedCompanyId);
@@ -501,7 +576,9 @@ function PdvWorkspaceContent() {
           currentShift={currentShift}
           shiftHistory={shiftHistory}
           recentSales={recentSales}
-          onShiftChanged={setCurrentShift}
+          shiftQuery={shiftQuery}
+          salesFailed={listsFailed.sales}
+          onShiftChanged={handleShiftChanged}
           onRefreshAll={() => {
             syncCatalogForCompany(selectedCompanyId);
             loadShiftAndSales(selectedCompanyId);
