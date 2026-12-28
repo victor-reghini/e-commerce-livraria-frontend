@@ -1,5 +1,7 @@
 import { apiClient } from './client';
-import type { FiscalInvoice, SefazStatus } from '@/types/fiscal';
+import type { Order } from '@/types/ecommerce';
+import type { FiscalInvoice, FiscalModel, FiscalStatus, SefazStatus } from '@/types/fiscal';
+import type { HistoryPage, Period } from '@/types/history';
 
 export const fiscalApi = {
   async consultSefazStatus(uf = 'SP'): Promise<SefazStatus> {
@@ -9,11 +11,23 @@ export const fiscalApi = {
     return response.data;
   },
 
-  async listInvoices(page = 0, size = 50): Promise<FiscalInvoice[]> {
-    const response = await apiClient.get<FiscalInvoice[]>('/api/v1/fiscal/invoices', {
+  async searchInvoices(
+    filter: Period & { model?: FiscalModel; status?: FiscalStatus },
+    page: number,
+    size: number
+  ): Promise<HistoryPage<FiscalInvoice, FiscalStatus>> {
+    const { data } = await apiClient.get<HistoryPage<FiscalInvoice, FiscalStatus>>('/api/v1/fiscal/invoices/search', {
+      params: { ...filter, page, size },
+    });
+    return data;
+  },
+
+  /** Pedidos não cancelados sem nota ativa, em todo o histórico. */
+  async listPendingOrders(page: number, size: number): Promise<HistoryPage<Order>> {
+    const { data } = await apiClient.get<HistoryPage<Order>>('/api/v1/fiscal/pending-orders', {
       params: { page, size },
     });
-    return response.data;
+    return data;
   },
 
   async getInvoiceById(id: string): Promise<FiscalInvoice> {

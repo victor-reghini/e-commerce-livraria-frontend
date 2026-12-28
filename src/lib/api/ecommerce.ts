@@ -29,6 +29,17 @@ export const ecommerceApi = {
     return response.data;
   },
 
+  /** Todo o catálogo ativo do filtro: busca página por página até a última. */
+  async listAllStoreProducts(params?: { query?: string; categoryId?: string }): Promise<Product[]> {
+    const size = 500;
+    const byId = new Map<string, Product>(); // um título alterado durante a busca pode repetir o produto em duas páginas
+    for (let page = 0; ; page += 1) {
+      const list = await ecommerceApi.listStoreProducts({ ...params, page, size });
+      list.forEach((p) => byId.set(p.id, p));
+      if (list.length < size) return [...byId.values()];
+    }
+  },
+
   async getStoreProductBySlug(slug: string): Promise<Product> {
     const response = await apiClient.get<Product>(`/api/v1/store/products/${slug}`);
     return response.data;
@@ -113,18 +124,9 @@ export const ecommerceApi = {
   },
 
   // --- Pedidos ---
-  async listOrders(page = 0, size = 30): Promise<Order[]> {
-    const response = await apiClient.get<Order[]>('/api/v1/ecommerce/orders', {
-      params: { page, size },
-    });
-    return response.data;
-  },
-
-  /** Só os pedidos de quem está logado, inclusive para usuários da equipe. */
-  async listMyOrders(page = 0, size = 50): Promise<Order[]> {
-    const response = await apiClient.get<Order[]>('/api/v1/ecommerce/orders', {
-      params: { page, size, mine: true },
-    });
+  /** Todos os pedidos de quem está logado, inclusive para usuários da equipe. */
+  async listMyOrders(): Promise<Order[]> {
+    const response = await apiClient.get<Order[]>('/api/v1/ecommerce/orders', { params: { mine: true } });
     return response.data;
   },
 

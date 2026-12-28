@@ -53,7 +53,7 @@ export default function CustomerAccountPage() {
       const [ordersRes, productsRes, donationsRes] = await Promise.all([
         orElse(
           'seus pedidos',
-          ecommerceApi.listMyOrders(0, 50).catch((err: unknown) => {
+          ecommerceApi.listMyOrders().catch((err: unknown) => {
             const status = apiErrorStatus(err);
             if (status !== 401 && status !== 403) throw err;
             setAuthRequired(true);
@@ -61,7 +61,7 @@ export default function CustomerAccountPage() {
           }),
           null
         ),
-        orElse('os e-books', ecommerceApi.listStoreProducts({ size: 200 }), null),
+        orElse('os e-books', ecommerceApi.listAllStoreProducts(), null),
         isAuthenticated
           ? orElse('suas solicitações de doação', donationsApi.listMine(), [] as DonationRequest[])
           : ([] as DonationRequest[]),
