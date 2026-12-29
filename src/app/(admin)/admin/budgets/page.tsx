@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { budgetsApi } from '@/lib/api/budgets';
 import { catalogApi } from '@/lib/api/catalog';
 import { useAuthStore } from '@/lib/stores/authStore';
+import { apiErrorMessage, apiErrorStatus } from '@/lib/utils/apiError';
 import { datePlusDays, formatCEP, formatCurrencyBRL, formatDate, formatDocument } from '@/lib/utils/formatters';
 import type { Product } from '@/types/catalog';
 import type { BudgetStatus, CorporateBudget, CreditStatus, EmailResult, OrderType } from '@/types/ecommerce';
@@ -114,11 +115,7 @@ function CreditLockNotice({ credit }: { credit: CreditStatus }) {
 }
 
 function extractErr(err: unknown, fallback: string): { status?: number; message: string } {
-  if (err && typeof err === 'object' && 'response' in err) {
-    const r = (err as { response?: { status?: number; data?: { message?: string } } }).response;
-    return { status: r?.status, message: r?.data?.message || fallback };
-  }
-  return { message: fallback };
+  return { status: apiErrorStatus(err), message: apiErrorMessage(err, fallback) };
 }
 
 export default function BudgetsAdminPage() {

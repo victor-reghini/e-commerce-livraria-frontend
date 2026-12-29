@@ -7,6 +7,7 @@ import { useAuthStore } from '@/lib/stores/authStore';
 import { ecommerceApi } from '@/lib/api/ecommerce';
 import { createCardToken } from '@/lib/api/pagarme';
 import { settingsApi } from '@/lib/api/settings';
+import { apiErrorMessage } from '@/lib/utils/apiError';
 import { formatCEP, formatCurrencyBRL, formatDate } from '@/lib/utils/formatters';
 import {
   detectCardBrand,
@@ -38,10 +39,8 @@ import {
 } from 'lucide-react';
 
 function extractErr(err: unknown, fallback: string): string {
-  if (err && typeof err === 'object' && 'response' in err) {
-    const data = (err as { response?: { data?: { message?: string } } }).response?.data;
-    if (data?.message) return data.message;
-  }
+  const answer = apiErrorMessage(err, '');
+  if (answer) return answer;
   if (err && typeof err === 'object' && 'request' in err) {
     return 'A confirmação não chegou. Antes de tentar de novo, veja em Meus Pedidos se a compra foi feita.';
   }

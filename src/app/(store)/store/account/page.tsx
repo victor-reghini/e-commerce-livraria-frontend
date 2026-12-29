@@ -4,10 +4,10 @@ import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useAuthStore } from '@/lib/stores/authStore';
 import { ecommerceApi } from '@/lib/api/ecommerce';
-import { catalogApi } from '@/lib/api/catalog';
+import { EbookDownload } from '@/components/store/EbookDownload';
 import { formatCurrencyBRL, formatDate } from '@/lib/utils/formatters';
-import { distributionLabel } from '@/lib/utils/catalogHelpers';
-import type { Product } from '@/types/catalog';
+import { distributionLabel, ebookFiles } from '@/lib/utils/catalogHelpers';
+import type { Product, Sku } from '@/types/catalog';
 import { donationsApi } from '@/lib/api/donations';
 import type { DonationRequest, Order } from '@/types/ecommerce';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
@@ -21,7 +21,6 @@ import { apiErrorStatus } from '@/lib/utils/apiError';
 import { trackLoadFailures } from '@/lib/utils/loadFailures';
 import {
   BookOpen,
-  Download,
   ExternalLink,
   LogIn,
   Package,
@@ -85,11 +84,11 @@ export default function CustomerAccountPage() {
   }, []);
 
   const ebookBySkuId = useMemo(() => {
-    const map = new Map<string, { product: Product; skuId: string }>();
+    const map = new Map<string, Sku>();
     for (const p of catalogEbooks) {
       for (const s of p.skus || []) {
         if (s.ebookMetadata || s.isEbook) {
-          map.set(s.id, { product: p, skuId: s.id });
+          map.set(s.id, s);
         }
       }
     }
@@ -139,15 +138,6 @@ export default function CustomerAccountPage() {
     totalPages: ebooksTotalPages,
     paginatedItems: paginatedEbooks,
   } = usePagination(catalogEbooks, 12);
-
-  const handleDownloadEbook = async (skuId: string) => {
-    try {
-      const url = await catalogApi.getEbookDownloadUrl(skuId);
-      window.open(url, '_blank', 'noopener,noreferrer');
-    } catch {
-      alert('Não foi possível gerar a URL pré-assinada de download deste e-book.');
-    }
-  };
 
   return (
     <div className="space-y-6">
@@ -295,15 +285,14 @@ export default function CustomerAccountPage() {
                               </div>
                               <div className="flex items-center gap-2">
                                 {ebookBySkuId.has(item.skuId) && order.status !== 'CANCELADO' && (
-                                  <Button
+                                  <EbookDownload
+                                    sku={ebookBySkuId.get(item.skuId)!}
                                     size="sm"
                                     variant="outline"
                                     className="h-7 text-[11px]"
-                                    onClick={() => handleDownloadEbook(item.skuId)}
                                   >
-                                    <Download className="w-3 h-3 mr-1 text-purple-500" />
                                     Baixar E-book
-                                  </Button>
+                                  </EbookDownload>
                                 )}
                                 <span className="font-semibold">{formatCurrencyBRL(item.total)}</span>
                               </div>
@@ -363,8 +352,11 @@ export default function CustomerAccountPage() {
             const isPurchased = purchasedEbookSkuIds.has(sku.id);
             const cover = book.coverUrl || sku.coverUrl;
             const sizeBytes = sku.ebookMetadata?.fileSizeBytes || 0;
-            const sizeLabel =
-              sizeBytes > 1024 * 1024
+            const fileCount = ebookFiles(sku).length;
+            // O tamanho gravado é só o do primeiro arquivo
+            const sizeLabel = fileCount > 1
+              ? `${fileCount} arquivos`
+              : sizeBytes > 1024 * 1024
                 ? `${(sizeBytes / (1024 * 1024)).toFixed(1)} MB`
                 : `${Math.max(1, Math.round(sizeBytes / 1024))} KB`;
 
@@ -397,19 +389,18 @@ export default function CustomerAccountPage() {
                       </Link>
                     </div>
 
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-bold text-primary">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <span className="text-xs font-bold text-primary leading-7">
                         {distributionLabel(sku) || (sku.price > 0 ? formatCurrencyBRL(sku.promotionalPrice ?? sku.price) : 'Gratuito')}
                       </span>
-                      <Button
+                      <EbookDownload
+                        sku={sku}
                         size="sm"
                         variant={isPurchased || sku.price === 0 ? 'default' : 'outline'}
                         className="h-7 text-xs"
-                        onClick={() => handleDownloadEbook(sku.id)}
                       >
-                        <Download className="w-3.5 h-3.5 mr-1" />
-                        Download
-                      </Button>
+                        Baixar
+                      </EbookDownload>
                     </div>
                   </div>
                 </CardContent>

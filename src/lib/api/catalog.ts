@@ -289,9 +289,11 @@ export const catalogApi = {
   ): Promise<void> {
     if (!files || files.length === 0) return;
     const complementKeys: string[] = [];
+    // Escolhidos juntos, entram na ordem do nome: "Capítulo 2" antes de "Capítulo 10"
+    const ordered = [...files].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR', { numeric: true }));
 
-    for (let i = 0; i < files.length; i++) {
-      const file = files[i];
+    for (let i = 0; i < ordered.length; i++) {
+      const file = ordered[i];
       const { safeName, format, contentType } = resolveEbookFileMetadata(file);
       const presigned = await this.getEbookUploadUrl(sku.id, safeName, contentType);
       await this.uploadBinaryToPresignedUrl(presigned.uploadUrl, file, contentType, (pct) => {

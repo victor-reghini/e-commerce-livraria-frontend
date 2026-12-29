@@ -11,6 +11,11 @@ e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 > Publique **depois** do backend. Guias de uso para a equipe: `deploy/docs/ADMIN.md` §16, no repositório do backend.
 
+### Livro digital em vários arquivos
+- **Novo:** livro dividido em capítulos mostra **Baixar (N arquivos)** na conta e, no download gratuito, na página do livro. Antes, o cliente só conseguia baixar o primeiro arquivo.
+- **Alterado:** arquivos enviados juntos no catálogo entram na ordem do nome ("Capítulo 2" antes de "Capítulo 10").
+- **Corrigido:** compra, doação e orçamento mostram qual campo está errado, por exemplo a cidade, em vez de "Erro de validação".
+
 ### Históricos completos e catálogo inteiro na loja
 - **Corrigido:** Pedidos, Fiscal e Orçamentos mostravam e somavam só os registros mais recentes. Agora a lista vem paginada do servidor, com todo o histórico.
 - **Novo:** filtro por período nas três telas. Os totais do topo são do período; os outros filtros mudam só a lista.
