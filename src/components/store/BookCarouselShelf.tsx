@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { BookOpen, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { formatCurrencyBRL } from '@/lib/utils/formatters';
-import { distributionLabel } from '@/lib/utils/catalogHelpers';
+import { defaultSku, distributionLabel, isDigitalSku } from '@/lib/utils/catalogHelpers';
 import type { Product } from '@/types/catalog';
 
 export interface CarouselBookItem {
@@ -36,7 +36,7 @@ interface BookCarouselShelfProps {
  * Converte um produto do catálogo para o modelo exibido nos carrosséis da loja.
  */
 export function mapProductToCarouselItem(book: Product): CarouselBookItem {
-  const primarySku = book.skus?.[0];
+  const primarySku = defaultSku(book);
   const authorNames =
     (book.authors || [])
       .map((a) => a.authorName || a.name)
@@ -51,7 +51,7 @@ export function mapProductToCarouselItem(book: Product): CarouselBookItem {
     authorNames,
     price: primarySku?.price ?? 0,
     promotionalPrice: primarySku?.promotionalPrice,
-    isEbook: Boolean(primarySku?.isEbook || primarySku?.ebookMetadata),
+    isEbook: isDigitalSku(primarySku),
     bindingType: primarySku?.bindingType,
     offerLabel: distributionLabel(primarySku),
   };

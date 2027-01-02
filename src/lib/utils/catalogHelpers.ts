@@ -136,19 +136,25 @@ export function enrichStockMapWithBundles(
 const EBOOK_COMPLEMENT_PREFIX = 'Arquivos Complementares (E-book):';
 const EBOOK_COMPLEMENT_LINE_REGEX = /^arquivos?\s+complementares?\s*\(e-?book\)\s*:/i;
 
+const SKU_FORMAT_LABELS: Record<string, string> = {
+  BROCHURA: 'Impresso (brochura)',
+  CAPA_DURA: 'Impresso (capa dura)',
+  ESPIRAL: 'Impresso (espiral)',
+  DIGITAL_EBOOK: 'E-book',
+  EBOOK: 'E-book',
+};
+
+/** Nome do formato para o cliente. */
+export function skuFormatLabel(sku?: { bindingType?: string | null } | null): string {
+  return SKU_FORMAT_LABELS[sku?.bindingType || ''] || 'Impresso';
+}
+
 /**
- * Identifica se um SKU representa um livro digital (e-book), que não possui peso físico nem estoque.
+ * Livro digital: sem peso, estoque nem envio. Vale a encadernação, e não a existência de arquivo, porque um livro
+ * impresso também pode ter arquivos (amostra, sumário, material extra).
  */
-export function isDigitalSku(
-  sku?: { bindingType?: string | null; isEbook?: boolean | null; ebookMetadata?: unknown | null } | null
-): boolean {
-  if (!sku) return false;
-  return (
-    sku.bindingType === 'DIGITAL_EBOOK' ||
-    sku.bindingType === 'EBOOK' ||
-    Boolean(sku.isEbook) ||
-    Boolean(sku.ebookMetadata)
-  );
+export function isDigitalSku(sku?: { bindingType?: string | null } | null): boolean {
+  return sku?.bindingType === 'DIGITAL_EBOOK' || sku?.bindingType === 'EBOOK';
 }
 
 /**
@@ -227,6 +233,14 @@ export function removeEbookComplementKey(
   return otherLines.join('\n');
 }
 
+/** Tira da ficha a linha de uma amostra ou sumário publicado. */
+export function removePreviewUrl(sheetText: string | undefined | null, url: string): string {
+  return (sheetText || '')
+    .split(/\r?\n/)
+    .filter((line) => !(RAW_FILE_LINE_PATTERNS[0].test(line.trim()) && line.trim().endsWith(url)))
+    .join('\n');
+}
+
 /** Arquivos do livro digital, na ordem de leitura: o principal e os demais (um livro pode vir dividido em capítulos). */
 export function ebookFiles(sku: Pick<Sku, 'ebookMetadata' | 'attachments'>): { s3Key: string; name: string }[] {
   const files = (sku.attachments || []).flatMap((a) =>
@@ -234,6 +248,11 @@ export function ebookFiles(sku: Pick<Sku, 'ebookMetadata' | 'attachments'>): { s
   );
   const main = sku.ebookMetadata?.fileS3Key;
   return main ? [{ s3Key: main, name: ebookFileLabel(main) }, ...files] : files;
+}
+
+/** Nome legível de uma amostra: "Sumario-do-livro.pdf" vira "Sumario do livro". */
+export function previewName(fileName: string): string {
+  return ebookFileLabel(fileName).replace(/\.pdf$/i, '').replace(/[-_]+/g, ' ').trim();
 }
 
 /** Tira o identificador que o envio põe na frente do nome ("<uuid>-Capitulo-1.pdf"). */
@@ -248,7 +267,20 @@ export function distributionLabel(sku?: Pick<Sku, 'distribution'> | null): strin
   return null;
 }
 
-/** Variação mostrada por padrão na vitrine: a primeira à venda (ou a primeira, se nenhuma estiver). */
+/**
+ * Formatos que a loja oferece, na ordem em que aparecem: impressos com estoque, e-book e impressos esgotados.
+ * O impresso esgotado some quando existe e-book para baixar, e volta sozinho se entrar estoque.
+ */
+export function offeredSkus(product: Pick<Product, 'skus'>): Sku[] {
+  const active = (product.skus || []).filter((s) => s.active !== false);
+  const printed = active.filter((s) => !isDigitalSku(s));
+  const inStock = printed.filter((s) => resolveSkuAvailableStock(s) > 0);
+  const ebooks = active.filter(isDigitalSku);
+  const soldOut = ebooks.some((s) => s.ebookMetadata) ? [] : printed.filter((s) => !inStock.includes(s));
+  return [...inStock, ...ebooks, ...soldOut];
+}
+
+/** Variação mostrada por padrão na loja (ou a primeira cadastrada, se nenhuma estiver à venda). */
 export function defaultSku(product: Pick<Product, 'skus'>): Sku | undefined {
-  return product.skus?.find((s) => s.active !== false) ?? product.skus?.[0];
+  return offeredSkus(product)[0] ?? product.skus?.[0];
 }

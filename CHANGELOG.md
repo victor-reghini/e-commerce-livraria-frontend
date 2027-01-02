@@ -7,7 +7,23 @@ e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ---
 
-## [Não lançado] - 2026-12-28
+## [Não lançado] - 2027-01-02
+
+> Publique **depois** do backend. Guia de uso para a equipe: `deploy/docs/ADMIN.md` §16.8, no repositório do backend.
+
+### Livro impresso, e-book ou os dois
+- **Corrigido:** livro impresso com arquivo (sumário, exercícios) aparecia como e-book, sem frete. Agora vale o formato da variação.
+- **Novo:** livro com os dois formatos pede a escolha na página do livro, e o frete só aparece no impresso. Na vitrine, o botão é "Escolher formato".
+- **Novo:** impresso esgotado que tem e-book mostra só o e-book.
+- **Alterado:** carrinho e compra só com e-books não mostram frete. O endereço aparece como "Endereço de Cobrança".
+- **Alterado:** quem compra e-book sem entrar na conta é avisado de que o download fica na conta.
+- **Novo (Catálogo):** criar a versão e-book a partir do arquivo do impresso, publicar ou remover amostras e juntar fichas do mesmo livro.
+- **Corrigido:** "Comprar Agora" deixava o carrinho aberto por cima da tela de pagamento.
+- **Corrigido:** editar um impresso com arquivo zerava o peso, usado no frete.
+
+---
+
+## [2026-12-28]
 
 > Publique **depois** do backend. Guias de uso para a equipe: `deploy/docs/ADMIN.md` §16, no repositório do backend.
 

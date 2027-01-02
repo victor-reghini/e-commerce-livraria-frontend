@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { cartSignature, cartSubtotal, sameShipping, useCartStore } from '@/lib/stores/cartStore';
+import { isDigitalSku } from '@/lib/utils/catalogHelpers';
 import { formatCEP, formatCurrencyBRL } from '@/lib/utils/formatters';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -53,6 +54,7 @@ export function CartDrawer() {
 
   if (!isDrawerOpen) return null;
 
+  const allDigital = items.every(isDigitalSku);
   const subtotal = cartSubtotal(items);
   const totalItems = items.reduce((acc, item) => acc + item.quantity, 0);
   // Sem cotação atual, o frete guardado de antes não vale como preço
@@ -153,7 +155,7 @@ export function CartDrawer() {
                             <span className="text-[10px] font-mono text-muted-foreground">
                               {item.skuCode}
                             </span>
-                            {item.isEbook && (
+                            {isDigitalSku(item) && (
                               <Badge variant="secondary" className="text-[9px] py-0 px-1">
                                 E-book
                               </Badge>
@@ -207,70 +209,75 @@ export function CartDrawer() {
                 ))}
               </div>
 
-              {/* Simulador de Frete por CEP */}
-              <div className="p-3.5 rounded-xl border border-border bg-muted/30 space-y-3">
-                <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
-                  <Truck className="w-4 h-4 text-primary" />
-                  <span>Simulador de Frete</span>
-                </div>
-                <form onSubmit={handleCalculateShipping} className="flex gap-2">
-                  <Input
-                    value={zipInput}
-                    onChange={(e) => setZipInput(formatCEP(e.target.value))}
-                    placeholder="00000-000"
-                    className="h-9 text-xs font-mono"
-                    maxLength={9}
-                  />
-                  <Button
-                    type="submit"
-                    size="sm"
-                    variant="secondary"
-                    isLoading={isLoading}
-                    className="h-9 text-xs shrink-0"
-                  >
-                    Calcular
-                  </Button>
-                </form>
-
-                {error && <p className="text-xs text-destructive">{error}</p>}
-
-                {shippingQuotes.length > 0 && (
-                  <div className="space-y-1.5">
-                    {shippingQuotes.map((quote) => {
-                      const isSelected =
-                        selectedShipping?.carrier === quote.carrier &&
-                        selectedShipping?.service === quote.service;
-                      return (
-                        <button
-                          key={`${quote.carrier}-${quote.service}`}
-                          type="button"
-                          disabled={!quote.available}
-                          onClick={() => selectShipping(quote)}
-                          className={`w-full text-left p-2.5 rounded-lg border text-xs flex items-center justify-between transition-colors ${
-                            isSelected
-                              ? 'border-primary bg-primary/10 text-foreground'
-                              : 'border-border bg-card hover:bg-muted/60 text-foreground'
-                          } ${!quote.available ? 'opacity-50 cursor-not-allowed' : ''}`}
-                        >
-                          <div>
-                            <div className="font-semibold">{quote.name}</div>
-                            <div className="text-[11px] text-muted-foreground">
-                              {quote.available
-                                ? quote.deliveryDays === 0
-                                  ? 'Retirada imediata'
-                                  : `Prazo estimado: ${quote.deliveryDays} dia(s) úteis`
-                                : quote.error || 'Indisponível para este CEP'}
-                            </div>
-                          </div>
-                          <span className="font-bold">
-                            {quote.price === 0 ? 'Grátis' : formatCurrencyBRL(quote.price)}
-                          </span>
-                        </button>
-                      );
-                    })}
+              {allDigital ? (
+                <p className="p-3.5 rounded-xl border border-border bg-muted/30 text-xs text-muted-foreground">
+                  Só livros digitais: não há envio nem frete. Os arquivos ficam na sua conta depois do pagamento.
+                </p>
+              ) : (
+                <div className="p-3.5 rounded-xl border border-border bg-muted/30 space-y-3">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
+                    <Truck className="w-4 h-4 text-primary" />
+                    <span>Simulador de Frete</span>
                   </div>
-                )}
-              </div>
+                  <form onSubmit={handleCalculateShipping} className="flex gap-2">
+                    <Input
+                      value={zipInput}
+                      onChange={(e) => setZipInput(formatCEP(e.target.value))}
+                      placeholder="00000-000"
+                      className="h-9 text-xs font-mono"
+                      maxLength={9}
+                    />
+                    <Button
+                      type="submit"
+                      size="sm"
+                      variant="secondary"
+                      isLoading={isLoading}
+                      className="h-9 text-xs shrink-0"
+                    >
+                      Calcular
+                    </Button>
+                  </form>
+
+                  {error && <p className="text-xs text-destructive">{error}</p>}
+
+                  {shippingQuotes.length > 0 && (
+                    <div className="space-y-1.5">
+                      {shippingQuotes.map((quote) => {
+                        const isSelected =
+                          selectedShipping?.carrier === quote.carrier &&
+                          selectedShipping?.service === quote.service;
+                        return (
+                          <button
+                            key={`${quote.carrier}-${quote.service}`}
+                            type="button"
+                            disabled={!quote.available}
+                            onClick={() => selectShipping(quote)}
+                            className={`w-full text-left p-2.5 rounded-lg border text-xs flex items-center justify-between transition-colors ${
+                              isSelected
+                                ? 'border-primary bg-primary/10 text-foreground'
+                                : 'border-border bg-card hover:bg-muted/60 text-foreground'
+                            } ${!quote.available ? 'opacity-50 cursor-not-allowed' : ''}`}
+                          >
+                            <div>
+                              <div className="font-semibold">{quote.name}</div>
+                              <div className="text-[11px] text-muted-foreground">
+                                {quote.available
+                                  ? quote.deliveryDays === 0
+                                    ? 'Retirada imediata'
+                                    : `Prazo estimado: ${quote.deliveryDays} dia(s) úteis`
+                                  : quote.error || 'Indisponível para este CEP'}
+                              </div>
+                            </div>
+                            <span className="font-bold">
+                              {quote.price === 0 ? 'Grátis' : formatCurrencyBRL(quote.price)}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
             </>
           )}
         </div>
@@ -285,10 +292,10 @@ export function CartDrawer() {
               </div>
               <div className="flex justify-between text-muted-foreground">
                 <span>
-                  Frete {quotedShipping ? `(${quotedShipping.name})` : '(a calcular)'}
+                  {allDigital ? 'Entrega digital' : `Frete (${quotedShipping?.name || 'a calcular'})`}
                 </span>
                 <span>
-                  {quotedShipping
+                  {quotedShipping || allDigital
                     ? shippingCost === 0
                       ? 'Grátis'
                       : formatCurrencyBRL(shippingCost)

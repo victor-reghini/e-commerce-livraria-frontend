@@ -133,7 +133,7 @@ src/
 ### [x] Sprint 5: Loja Pública — E-Commerce Headless SSR & Checkout
 - [x] **Catálogo & Vitrine Pública (SSR / SEO)**:
   - Vitrine com banners, filtros por categoria/abas e busca com autocomplete em tempo real (`GET /api/v1/store/search?q={query}`).
-  - PDP detalhada por slug com variações de SKU (Brochura, Capa Dura, E-book), ficha técnica, sumários PDF e estoque em tempo real (`/store/products/[slug]`).
+  - PDP detalhada por slug com escolha do formato (impresso ou e-book; `offeredSkus` e `isDigitalSku` em `catalogHelpers.ts` definem o que a loja oferece), ficha técnica, sumários PDF e estoque em tempo real (`/store/products/[slug]`).
 - [x] **Carrinho & Simulador de Frete**:
   - Carrinho desacoplado persistido via Zustand (`src/lib/stores/cartStore.ts`) + gaveta lateral (`CartDrawer`).
   - Cotação multi-transportadora (Correios SEDEX/PAC e Melhor Envio) via `POST /api/v1/ecommerce/shipping/calculate`.

@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useAuthStore } from '@/lib/stores/authStore';
 import { ecommerceApi } from '@/lib/api/ecommerce';
 import { formatCurrencyBRL, formatDate } from '@/lib/utils/formatters';
-import { distributionLabel, ebookFiles } from '@/lib/utils/catalogHelpers';
+import { distributionLabel, ebookFiles, isDigitalSku } from '@/lib/utils/catalogHelpers';
 import type { Product } from '@/types/catalog';
 import { donationsApi } from '@/lib/api/donations';
 import type { DonationRequest, Order } from '@/types/ecommerce';
@@ -83,7 +83,7 @@ export default function CustomerAccountPage() {
   }, []);
 
   const catalogEbooks = useMemo(
-    () => products.filter((p) => (p.skus || []).some((s) => Boolean(s.ebookMetadata || s.isEbook))),
+    () => products.filter((p) => (p.skus || []).some(isDigitalSku)),
     [products]
   );
 
@@ -93,7 +93,7 @@ export default function CustomerAccountPage() {
       for (const s of p.skus || []) {
         map.set(s.id, {
           href: `/store/products/${p.slug}?sku=${s.id}`,
-          isEbook: Boolean(s.ebookMetadata || s.isEbook),
+          isEbook: isDigitalSku(s),
         });
       }
     }
@@ -360,7 +360,7 @@ export default function CustomerAccountPage() {
           </p>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {paginatedEbooks.map((book) => {
-            const sku = book.skus.find((s) => Boolean(s.ebookMetadata || s.isEbook));
+            const sku = book.skus.find(isDigitalSku);
             if (!sku) return null;
             const isPurchased = purchasedEbookSkuIds.has(sku.id);
             const cover = book.coverUrl || sku.coverUrl;
