@@ -561,7 +561,7 @@ function StoreCatalogContent() {
                     {offerLabel && primarySku?.active !== false ? (
                       <Link href={`/store/products/${book.slug}?sku=${primarySku!.id}`}>
                         <Button size="sm" variant="secondary" className="text-xs h-8 shrink-0">
-                          {primarySku!.distribution === 'DOACAO' ? 'Solicitar' : 'Baixar'}
+                          {primarySku!.distribution === 'DOACAO' ? 'Solicitar' : 'Ver livro'}
                         </Button>
                       </Link>
                     ) : (

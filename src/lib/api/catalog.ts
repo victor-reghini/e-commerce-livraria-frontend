@@ -274,6 +274,12 @@ export const catalogApi = {
     return response.data;
   },
 
+  /** Se quem está logado pode baixar: comprou (avulso ou em kit), é gratuito ou é da equipe. */
+  async canDownloadEbook(skuId: string): Promise<boolean> {
+    const response = await apiClient.get<{ canDownload: boolean }>(`/api/v1/products/skus/${skuId}/ebook-access`);
+    return response.data.canDownload;
+  },
+
   async getEbookDownloadUrl(skuId: string, s3Key?: string): Promise<string> {
     const response = await apiClient.get<string>(
       `/api/v1/products/skus/${skuId}/download-ebook-url`,

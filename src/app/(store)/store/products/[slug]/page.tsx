@@ -88,9 +88,25 @@ export default function ProductDetailPage() {
   const [loadAttempt, setLoadAttempt] = useState(0);
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
 
+  const [ownedSkuId, setOwnedSkuId] = useState<string | null>(null);
+
   useEffect(() => {
     setMounted(true);
   }, []);
+
+  const ebookSkuId = selectedSku?.ebookMetadata ? selectedSku.id : null;
+  useEffect(() => {
+    setOwnedSkuId(null);
+    if (!ebookSkuId || !isAuthenticated) return;
+    let active = true;
+    catalogApi
+      .canDownloadEbook(ebookSkuId)
+      .then((allowed) => active && allowed && setOwnedSkuId(ebookSkuId))
+      .catch(() => undefined); // sem resposta, a página segue só com a compra
+    return () => {
+      active = false;
+    };
+  }, [ebookSkuId, isAuthenticated]);
 
   useEffect(() => {
     if (!slug) return;
@@ -675,6 +691,15 @@ export default function ProductDetailPage() {
                   )}
                 </div>
               </div>
+
+              {ownedSkuId && ownedSkuId === selectedSku?.id && selectedSku.distribution !== 'DOWNLOAD_GRATUITO' && (
+                <div className="space-y-2">
+                  <EbookDownload key={selectedSku.id} sku={selectedSku} className="w-full">
+                    Baixar e-book
+                  </EbookDownload>
+                  <p className="text-xs text-muted-foreground">Este livro já está liberado na sua conta.</p>
+                </div>
+              )}
 
               {offerLabel ? (
                 <div className="space-y-2">

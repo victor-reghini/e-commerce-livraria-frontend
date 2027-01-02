@@ -8,7 +8,7 @@ import { getStoredBranchId } from '@/lib/api/tokens';
 import { useAuthStore } from '@/lib/stores/authStore';
 import { validateISBN, formatISBN } from '@/lib/utils/isbn';
 import { formatCurrencyBRL } from '@/lib/utils/formatters';
-import { resolveSkuAvailableStock, isDigitalSku } from '@/lib/utils/catalogHelpers';
+import { resolveSkuAvailableStock, isDigitalSku, ebookFiles } from '@/lib/utils/catalogHelpers';
 import type {
   Product,
   Sku,
@@ -1654,15 +1654,16 @@ export default function CatalogPage() {
                                     )}
                                   </div>
                                   {ebook && (
-                                    <button
-                                      type="button"
-                                      onClick={() => handleDownloadEbook(sku.id)}
-                                      className="inline-flex items-center gap-1 bg-purple-500/10 hover:bg-purple-500/20 text-purple-700 dark:text-purple-300 border border-purple-500/30 px-2 py-1 rounded text-[11px] font-medium"
-                                      title={`Baixar e-book: ${ebook.fileName || ebook.fileFormat}`}
+                                    <span
+                                      className="inline-flex items-center gap-1 bg-purple-500/10 text-purple-700 dark:text-purple-300 border border-purple-500/30 px-2 py-1 rounded text-[11px] font-medium"
+                                      title={`Para baixar, abra a edição do produto:\n${ebookFiles(sku).map((f) => f.name).join('\n')}`}
                                     >
-                                      <Download className="w-3 h-3" />
-                                      {ebook.fileFormat} {formatBytes(ebook.fileSizeBytes)}
-                                    </button>
+                                      <FileText className="w-3 h-3" />
+                                      {ebook.fileFormat}{' '}
+                                      {ebookFiles(sku).length > 1
+                                        ? `${ebookFiles(sku).length} arquivos`
+                                        : formatBytes(ebook.fileSizeBytes)}
+                                    </span>
                                   )}
                                   {atts.map((att, attIdx) =>
                                     att.kind === 'PREVIEW_PDF' && att.url ? (
@@ -1677,17 +1678,6 @@ export default function CatalogPage() {
                                         <Paperclip className="w-3 h-3" />
                                         {att.label}
                                       </a>
-                                    ) : att.s3Key ? (
-                                      <button
-                                        key={attIdx}
-                                        type="button"
-                                        onClick={() => handleDownloadEbook(sku.id, att.s3Key)}
-                                        className="inline-flex items-center gap-1 bg-slate-500/10 hover:bg-slate-500/20 text-foreground border border-border px-2 py-1 rounded text-[11px]"
-                                        title={`Baixar complemento: ${att.fileName}`}
-                                      >
-                                        <Paperclip className="w-3 h-3" />
-                                        {att.fileName}
-                                      </button>
                                     ) : null
                                   )}
                                 </div>

@@ -4,10 +4,9 @@ import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useAuthStore } from '@/lib/stores/authStore';
 import { ecommerceApi } from '@/lib/api/ecommerce';
-import { EbookDownload } from '@/components/store/EbookDownload';
 import { formatCurrencyBRL, formatDate } from '@/lib/utils/formatters';
 import { distributionLabel, ebookFiles } from '@/lib/utils/catalogHelpers';
-import type { Product, Sku } from '@/types/catalog';
+import type { Product } from '@/types/catalog';
 import { donationsApi } from '@/lib/api/donations';
 import type { DonationRequest, Order } from '@/types/ecommerce';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
@@ -31,12 +30,15 @@ import {
 
 type AccountTab = 'orders' | 'ebooks';
 
+/** O livro digital só é liberado depois do pagamento. */
+const isPaid = (order: Order) => order.status !== 'CANCELADO' && order.status !== 'AGUARDANDO_PAGAMENTO';
+
 export default function CustomerAccountPage() {
   const { isAuthenticated, user } = useAuthStore();
 
   const [tab, setTab] = useState<AccountTab>('orders');
   const [orders, setOrders] = useState<Order[]>([]);
-  const [catalogEbooks, setCatalogEbooks] = useState<Product[]>([]);
+  const [products, setProducts] = useState<Product[]>([]);
   const [donations, setDonations] = useState<DonationRequest[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [isLoading, setIsLoading] = useState(true);
@@ -70,10 +72,7 @@ export default function CustomerAccountPage() {
       setDonations(donationsRes);
 
       setOrders(Array.isArray(ordersRes) ? ordersRes : []);
-      const ebooksOnly = (Array.isArray(productsRes) ? productsRes : []).filter((p) =>
-        (p.skus || []).some((s) => Boolean(s.ebookMetadata || s.isEbook))
-      );
-      setCatalogEbooks(ebooksOnly);
+      setProducts(Array.isArray(productsRes) ? productsRes : []);
     } finally {
       setIsLoading(false);
     }
@@ -83,30 +82,36 @@ export default function CustomerAccountPage() {
     loadAccountData();
   }, []);
 
-  const ebookBySkuId = useMemo(() => {
-    const map = new Map<string, Sku>();
-    for (const p of catalogEbooks) {
+  const catalogEbooks = useMemo(
+    () => products.filter((p) => (p.skus || []).some((s) => Boolean(s.ebookMetadata || s.isEbook))),
+    [products]
+  );
+
+  const bookBySkuId = useMemo(() => {
+    const map = new Map<string, { href: string; isEbook: boolean }>();
+    for (const p of products) {
       for (const s of p.skus || []) {
-        if (s.ebookMetadata || s.isEbook) {
-          map.set(s.id, s);
-        }
+        map.set(s.id, {
+          href: `/store/products/${p.slug}?sku=${s.id}`,
+          isEbook: Boolean(s.ebookMetadata || s.isEbook),
+        });
       }
     }
     return map;
-  }, [catalogEbooks]);
+  }, [products]);
 
   const purchasedEbookSkuIds = useMemo(() => {
     const set = new Set<string>();
     for (const ord of orders) {
-      if (ord.status === 'CANCELADO') continue;
+      if (!isPaid(ord)) continue;
       for (const it of ord.items || []) {
-        if (ebookBySkuId.has(it.skuId)) {
+        if (bookBySkuId.get(it.skuId)?.isEbook) {
           set.add(it.skuId);
         }
       }
     }
     return set;
-  }, [orders, ebookBySkuId]);
+  }, [orders, bookBySkuId]);
 
   const filteredOrders = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -275,29 +280,34 @@ export default function CustomerAccountPage() {
                       </CardHeader>
                       <CardContent className="p-4 pt-2 space-y-2 text-xs">
                         <div className="divide-y divide-border border-t border-border">
-                          {(order.items || []).map((item) => (
+                          {(order.items || []).map((item) => {
+                            const book = bookBySkuId.get(item.skuId);
+                            return (
                             <div key={item.id} className="py-2 flex items-center justify-between gap-2">
                               <div>
-                                <span className="font-medium text-foreground">{item.productTitle}</span>
+                                {book ? (
+                                  <Link href={book.href} className="font-medium text-foreground hover:text-primary hover:underline">
+                                    {item.productTitle}
+                                  </Link>
+                                ) : (
+                                  <span className="font-medium text-foreground">{item.productTitle}</span>
+                                )}
                                 <span className="text-muted-foreground ml-2 font-mono">
                                   ({item.skuCode}) × {item.quantity}
                                 </span>
-                              </div>
-                              <div className="flex items-center gap-2">
-                                {ebookBySkuId.has(item.skuId) && order.status !== 'CANCELADO' && (
-                                  <EbookDownload
-                                    sku={ebookBySkuId.get(item.skuId)!}
-                                    size="sm"
-                                    variant="outline"
-                                    className="h-7 text-[11px]"
-                                  >
-                                    Baixar E-book
-                                  </EbookDownload>
+                                {book?.isEbook && isPaid(order) && (
+                                  <p className="text-[11px] text-muted-foreground">
+                                    Livro digital:{' '}
+                                    <Link href={book.href} className="text-primary hover:underline">
+                                      abra a página do livro para baixar
+                                    </Link>
+                                  </p>
                                 )}
-                                <span className="font-semibold">{formatCurrencyBRL(item.total)}</span>
                               </div>
+                              <span className="font-semibold">{formatCurrencyBRL(item.total)}</span>
                             </div>
-                          ))}
+                            );
+                          })}
                         </div>
 
                         {(order.trackingCode || order.shippingAddressFormatted || order.payments?.[0]?.boletoUrl) && (
@@ -345,6 +355,9 @@ export default function CustomerAccountPage() {
 
       {tab === 'ebooks' && (
         <div className="space-y-4">
+          <p className="text-xs text-muted-foreground">
+            Abra a página do livro para baixar os arquivos dos que você comprou ou que são gratuitos.
+          </p>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {paginatedEbooks.map((book) => {
             const sku = book.skus.find((s) => Boolean(s.ebookMetadata || s.isEbook));
@@ -361,7 +374,8 @@ export default function CustomerAccountPage() {
                 : `${Math.max(1, Math.round(sizeBytes / 1024))} KB`;
 
             return (
-              <Card key={book.id} className="flex flex-col">
+              <Link key={book.id} href={`/store/products/${book.slug}?sku=${sku.id}`} className="group">
+              <Card className="h-full flex flex-col transition-shadow group-hover:shadow-md">
                 <CardContent className="p-4 flex gap-3 flex-1">
                   <div className="w-16 h-24 rounded border border-border bg-muted overflow-hidden shrink-0 flex items-center justify-center">
                     {cover ? (
@@ -381,30 +395,18 @@ export default function CustomerAccountPage() {
                           <Badge className="text-[10px] bg-emerald-600">Adquirido</Badge>
                         )}
                       </div>
-                      <Link
-                        href={`/store/products/${book.slug}`}
-                        className="text-xs font-semibold text-foreground line-clamp-2 hover:text-primary"
-                      >
+                      <p className="text-xs font-semibold text-foreground line-clamp-2 group-hover:text-primary">
                         {book.title}
-                      </Link>
+                      </p>
                     </div>
 
-                    <div className="flex flex-wrap items-start justify-between gap-2">
-                      <span className="text-xs font-bold text-primary leading-7">
-                        {distributionLabel(sku) || (sku.price > 0 ? formatCurrencyBRL(sku.promotionalPrice ?? sku.price) : 'Gratuito')}
-                      </span>
-                      <EbookDownload
-                        sku={sku}
-                        size="sm"
-                        variant={isPurchased || sku.price === 0 ? 'default' : 'outline'}
-                        className="h-7 text-xs"
-                      >
-                        Baixar
-                      </EbookDownload>
-                    </div>
+                    <span className="text-xs font-bold text-primary">
+                      {distributionLabel(sku) || (sku.price > 0 ? formatCurrencyBRL(sku.promotionalPrice ?? sku.price) : 'Gratuito')}
+                    </span>
                   </div>
                 </CardContent>
               </Card>
+              </Link>
             );
           })}
           </div>
