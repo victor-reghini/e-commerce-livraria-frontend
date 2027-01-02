@@ -16,7 +16,6 @@ export interface LocalCartItem {
   catalogPrice?: number;
   quantity: number;
   maxStock?: number;
-  isEbook?: boolean;
 }
 
 /**

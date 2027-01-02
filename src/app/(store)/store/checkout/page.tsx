@@ -7,6 +7,7 @@ import { useAuthStore } from '@/lib/stores/authStore';
 import { ecommerceApi } from '@/lib/api/ecommerce';
 import { createCardToken } from '@/lib/api/pagarme';
 import { settingsApi } from '@/lib/api/settings';
+import { isDigitalSku } from '@/lib/utils/catalogHelpers';
 import { apiErrorMessage } from '@/lib/utils/apiError';
 import { formatCEP, formatCurrencyBRL, formatDate } from '@/lib/utils/formatters';
 import {
@@ -136,6 +137,8 @@ export default function CheckoutPage() {
     setZipCode((current) => current || shippingZip);
   }, [shippingZip]);
 
+  // Só livros digitais: nada é enviado, mas a cobrança e a nota fiscal continuam exigindo o endereço do comprador
+  const allDigital = items.length > 0 && items.every(isDigitalSku);
   const subtotal = cartSubtotal(items);
   // Sem cotação atual, o frete guardado de antes não vale como preço
   const quotedShipping = shippingQuotes.find((q) => sameShipping(q, selectedShipping)) ?? null;
@@ -492,6 +495,16 @@ export default function CheckoutPage() {
               </div>
             )}
 
+            {!isAuthenticated && items.some(isDigitalSku) && (
+              <div role="alert" className="p-3.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-800 dark:text-amber-300 text-xs">
+                O livro digital é liberado na conta de quem compra.{' '}
+                <Link href="/login" className="font-semibold underline">
+                  Entre na sua conta
+                </Link>{' '}
+                antes de confirmar o pedido.
+              </div>
+            )}
+
             {/* 1. Dados do Cliente */}
             <Card>
               <CardHeader className="p-5 pb-3">
@@ -543,9 +556,15 @@ export default function CheckoutPage() {
             <Card>
               <CardHeader className="p-5 pb-3">
                 <CardTitle className="text-base flex items-center gap-2">
-                  <Truck className="w-4 h-4 text-primary" />
-                  2. Entrega & Frete
+                  {allDigital ? <FileText className="w-4 h-4 text-primary" /> : <Truck className="w-4 h-4 text-primary" />}
+                  {allDigital ? '2. Endereço de Cobrança' : '2. Entrega & Frete'}
                 </CardTitle>
+                {allDigital && (
+                  <CardDescription className="text-xs">
+                    Nada será enviado: o livro digital é baixado na loja. O endereço é exigido para a cobrança e a nota
+                    fiscal.
+                  </CardDescription>
+                )}
               </CardHeader>
               <CardContent className="p-5 pt-2 space-y-4">
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
@@ -560,20 +579,22 @@ export default function CheckoutPage() {
                       className="font-mono"
                     />
                   </div>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    isLoading={cartLoading}
-                    onClick={() => calculateShipping(zipCode)}
-                  >
-                    <RefreshCw className="w-3.5 h-3.5 mr-1.5" />
-                    Calcular Frete
-                  </Button>
+                  {!allDigital && (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      isLoading={cartLoading}
+                      onClick={() => calculateShipping(zipCode)}
+                    >
+                      <RefreshCw className="w-3.5 h-3.5 mr-1.5" />
+                      Calcular Frete
+                    </Button>
+                  )}
                 </div>
 
                 {cartError && <p role="alert" className="text-xs text-destructive">{cartError}</p>}
 
-                {shippingQuotes.length > 0 && (
+                {!allDigital && shippingQuotes.length > 0 && (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     {shippingQuotes.map((quote) => {
                       const active =
@@ -773,7 +794,7 @@ export default function CheckoutPage() {
                   <Input
                     value={notes}
                     onChange={(e) => setNotes(e.target.value)}
-                    placeholder="Instruções de entrega..."
+                    placeholder={allDigital ? 'Algum recado para a loja' : 'Instruções de entrega...'}
                   />
                 </div>
               </CardContent>
@@ -809,9 +830,9 @@ export default function CheckoutPage() {
                     <span>{formatCurrencyBRL(subtotal)}</span>
                   </div>
                   <div className="flex justify-between text-muted-foreground">
-                    <span>Frete ({quotedShipping?.name || 'A calcular'})</span>
+                    <span>{allDigital ? 'Entrega digital' : `Frete (${quotedShipping?.name || 'A calcular'})`}</span>
                     <span>
-                      {quotedShipping
+                      {quotedShipping || allDigital
                         ? shippingCost === 0
                           ? 'Grátis'
                           : formatCurrencyBRL(shippingCost)

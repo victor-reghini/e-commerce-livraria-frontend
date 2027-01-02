@@ -18,6 +18,7 @@ import {
   isDigitalSku,
   appendEbookComplementKeys,
   removeEbookComplementKey,
+  removePreviewUrl,
 } from '@/lib/utils/catalogHelpers';
 
 function buildCreateSkuPayload(tenantId: string, sku: Partial<Sku>) {
@@ -328,6 +329,35 @@ export const catalogApi = {
         weightGrams: isDigitalSku(sku) ? 0 : sku.weightGrams,
       });
     }
+  },
+
+  /** Cria a variação e-book do mesmo livro com os arquivos que estavam na variação impressa. */
+  async createEbookVersion(skuId: string, data: { price: number; isbn?: string }): Promise<Sku> {
+    const response = await apiClient.post<Sku>(`/api/v1/products/skus/${skuId}/ebook-version`, data);
+    return response.data;
+  },
+
+  /** Publica um arquivo da variação como amostra ou sumário, aberto a qualquer visitante. */
+  async publishSample(skuId: string, s3Key: string): Promise<Sku> {
+    const response = await apiClient.post<Sku>(`/api/v1/products/skus/${skuId}/samples`, { s3Key });
+    return response.data;
+  },
+
+  async uploadSample(skuId: string, file: File): Promise<Sku> {
+    const { safeName } = resolveEbookFileMetadata(file);
+    const presigned = await this.getEbookUploadUrl(skuId, safeName, 'application/pdf');
+    await this.uploadBinaryToPresignedUrl(presigned.uploadUrl, file, 'application/pdf');
+    return this.publishSample(skuId, presigned.s3Key);
+  },
+
+  async removeSkuPreview(sku: Sku, url: string): Promise<Sku> {
+    return this.updateSku(sku.id, { ...sku, catalogingSheetText: removePreviewUrl(sku.catalogingSheetText, url) });
+  },
+
+  /** Passa a variação para a ficha de outro livro. */
+  async moveSku(skuId: string, productId: string): Promise<Sku> {
+    const response = await apiClient.patch<Sku>(`/api/v1/products/skus/${skuId}/product`, { productId });
+    return response.data;
   },
 
   async removeSkuEbookComplement(sku: Sku, s3Key: string): Promise<Sku> {

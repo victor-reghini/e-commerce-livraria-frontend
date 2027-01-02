@@ -10,7 +10,14 @@ import { useCartStore } from '@/lib/stores/cartStore';
 import { useBrowsingHistoryStore } from '@/lib/stores/browsingHistoryStore';
 import { BookCarouselShelf } from '@/components/store/BookCarouselShelf';
 import { formatCurrencyBRL } from '@/lib/utils/formatters';
-import { defaultSku, distributionLabel, resolveSkuAvailableStock } from '@/lib/utils/catalogHelpers';
+import {
+  defaultSku,
+  distributionLabel,
+  isDigitalSku,
+  offeredSkus,
+  resolveSkuAvailableStock,
+  skuFormatLabel,
+} from '@/lib/utils/catalogHelpers';
 import type { Category, Product } from '@/types/catalog';
 import type { StoreBanner } from '@/types/settings';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
@@ -124,9 +131,7 @@ function StoreCatalogContent() {
       );
     }
     if (quickTab === 'EBOOKS') {
-      return products.filter((p) =>
-        (p.skus || []).some((s) => Boolean(s.isEbook || s.ebookMetadata))
-      );
+      return products.filter((p) => (p.skus || []).some((s) => s.active !== false && isDigitalSku(s)));
     }
     if (quickTab === 'DOACAO' || quickTab === 'DOWNLOAD_GRATUITO') {
       return products.filter((p) =>
@@ -157,7 +162,7 @@ function StoreCatalogContent() {
       sku.promotionalPrice < sku.price;
     const unitPrice = hasPromo ? sku.promotionalPrice! : sku.price;
 
-    const isEbook = Boolean(sku.isEbook || sku.ebookMetadata);
+    const isEbook = isDigitalSku(sku);
     const resolvedStock = resolveSkuAvailableStock(sku, undefined, products);
 
     await addItem(
@@ -172,7 +177,6 @@ function StoreCatalogContent() {
         unitPrice,
         catalogPrice: hasPromo ? sku.price : undefined,
         maxStock: isEbook ? 99 : Math.max(1, resolvedStock || 0),
-        isEbook,
       }
     );
   };
@@ -439,9 +443,13 @@ function StoreCatalogContent() {
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
             {paginatedProducts.map((book) => {
-              // Com um filtro de doação ou download, o cartão mostra a variação que passou no filtro
+              // Com um filtro de e-book, doação ou download, o cartão mostra a variação que passou no filtro
               const primarySku =
-                book.skus?.find((s) => s.active !== false && s.distribution === quickTab) ?? defaultSku(book);
+                book.skus?.find(
+                  (s) => s.active !== false && (quickTab === 'EBOOKS' ? isDigitalSku(s) : s.distribution === quickTab)
+                ) ?? defaultSku(book);
+              const formats = offeredSkus(book);
+              const bothFormats = formats.some(isDigitalSku) && !formats.every(isDigitalSku);
               const offerLabel = distributionLabel(primarySku);
               const coverUrl = book.coverUrl || primarySku?.coverUrl;
               const authorNames =
@@ -458,7 +466,7 @@ function StoreCatalogContent() {
                 promoPrice > 0 &&
                 promoPrice < regularPrice;
               const effectivePrice = hasPromo ? promoPrice! : regularPrice;
-              const isEbook = Boolean(primarySku?.isEbook || primarySku?.ebookMetadata);
+              const isEbook = isDigitalSku(primarySku);
               const previewAttachment = primarySku?.attachments?.find(
                 (att) => att.kind === 'PREVIEW_PDF' && att.url
               );
@@ -511,9 +519,11 @@ function StoreCatalogContent() {
                   <CardHeader className="p-4 pb-2 flex-1">
                     <div className="flex items-center justify-between gap-2 mb-1">
                       <Badge variant={isEbook ? 'secondary' : 'outline'} className="text-[10px]">
-                        {isEbook
-                          ? `E-book ${primarySku?.ebookMetadata?.fileFormat || 'Digital'}`
-                          : primarySku?.bindingType || 'BROCHURA'}
+                        {bothFormats
+                          ? 'Impresso e e-book'
+                          : isEbook
+                            ? `E-book ${primarySku?.ebookMetadata?.fileFormat || 'Digital'}`
+                            : skuFormatLabel(primarySku)}
                       </Badge>
                       {book.categoryName && (
                         <span className="text-[11px] text-muted-foreground truncate max-w-[120px]">
@@ -562,6 +572,12 @@ function StoreCatalogContent() {
                       <Link href={`/store/products/${book.slug}?sku=${primarySku!.id}`}>
                         <Button size="sm" variant="secondary" className="text-xs h-8 shrink-0">
                           {primarySku!.distribution === 'DOACAO' ? 'Solicitar' : 'Ver livro'}
+                        </Button>
+                      </Link>
+                    ) : formats.length > 1 ? (
+                      <Link href={`/store/products/${book.slug}?sku=${primarySku!.id}`}>
+                        <Button size="sm" className="text-xs h-8 shrink-0">
+                          Escolher formato
                         </Button>
                       </Link>
                     ) : (

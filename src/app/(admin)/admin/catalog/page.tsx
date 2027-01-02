@@ -23,6 +23,7 @@ import type {
 } from '@/types/catalog';
 import { apiErrorMessage, apiErrorStatus } from '@/lib/utils/apiError';
 import { stockQtyLabel, trackLoadFailures, type QueryState } from '@/lib/utils/loadFailures';
+import { SkuFormatActions } from '@/components/catalog/SkuFormatActions';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { CurrencyInput } from '@/components/ui/currency-input';
@@ -586,7 +587,10 @@ export default function CatalogPage() {
     setEditingProduct((curr) => (curr && curr.id === productId ? fresh : curr));
     setEditingKitProduct((curr) => (curr && curr.id === productId ? fresh : curr));
     setProducts((prev) => prev.map((p) => (p.id === productId ? fresh : p)));
-    setProductForm((prev) => ({ ...prev, skus: fresh.skus || prev.skus }));
+    // O formulário é o do livro aberto: receber as variações de outro livro faria o salvar apagar as dele
+    if (editingProduct?.id === productId) {
+      setProductForm((prev) => ({ ...prev, skus: fresh.skus || prev.skus }));
+    }
   };
 
   // --- Upload Presigned URL S3/MinIO ---
@@ -657,6 +661,16 @@ export default function CatalogPage() {
       await refreshProductInState(productId);
     } catch {
       alert('Falha ao remover arquivo complementar do e-book.');
+    }
+  };
+
+  const handleRemovePreview = async (productId: string, sku: Sku, url: string) => {
+    if (!confirm('Remover esta amostra da página do livro?')) return;
+    try {
+      await catalogApi.removeSkuPreview(sku, url);
+      await refreshProductInState(productId);
+    } catch (err) {
+      alert(apiErrorMessage(err, 'Falha ao remover a amostra.'));
     }
   };
 
@@ -1923,26 +1937,28 @@ export default function CatalogPage() {
                                   />
                                 </label>
 
-                                <label className="cursor-pointer inline-flex items-center gap-1 bg-card hover:bg-muted border border-border px-2 py-1 rounded text-[11px] text-foreground">
-                                  <FileText className="w-3.5 h-3.5 text-purple-500" />
-                                  EPUB/PDF
-                                  <input
-                                    type="file"
-                                    multiple
-                                    accept=".pdf,.epub,.mobi,.azw3"
-                                    className="hidden"
-                                    onChange={(e) => {
-                                      if (e.target.files && e.target.files.length > 0 && sku.id) {
-                                        handleUploadEbookFiles(
-                                          editingProduct.id,
-                                          sku as Sku,
-                                          Array.from(e.target.files)
-                                        );
-                                      }
-                                      e.target.value = '';
-                                    }}
-                                  />
-                                </label>
+                                {digital && (
+                                  <label className="cursor-pointer inline-flex items-center gap-1 bg-card hover:bg-muted border border-border px-2 py-1 rounded text-[11px] text-foreground">
+                                    <FileText className="w-3.5 h-3.5 text-purple-500" />
+                                    EPUB/PDF
+                                    <input
+                                      type="file"
+                                      multiple
+                                      accept=".pdf,.epub,.mobi,.azw3"
+                                      className="hidden"
+                                      onChange={(e) => {
+                                        if (e.target.files && e.target.files.length > 0 && sku.id) {
+                                          handleUploadEbookFiles(
+                                            editingProduct.id,
+                                            sku as Sku,
+                                            Array.from(e.target.files)
+                                          );
+                                        }
+                                        e.target.value = '';
+                                      }}
+                                    />
+                                  </label>
+                                )}
                               </div>
                             )}
                             <Button
@@ -2325,7 +2341,7 @@ export default function CatalogPage() {
                                 {sku.ebookMetadata.fileFormat} • {formatBytes(sku.ebookMetadata.fileSizeBytes)}
                               </Badge>
                             ) : (
-                              <span className="text-muted-foreground">Sem arquivo de e-book</span>
+                              <span className="text-muted-foreground">Sem arquivo</span>
                             )}
                           </div>
                           <div className="flex items-center gap-2 flex-wrap">
@@ -2338,7 +2354,7 @@ export default function CatalogPage() {
                                 onClick={() => handleDownloadEbook(sku.id)}
                               >
                                 <Download className="w-3.5 h-3.5 mr-1 text-purple-500" />
-                                Baixar E-book
+                                {isDigitalSku(sku) ? 'Baixar E-book' : 'Baixar arquivo'}
                               </Button>
                             )}
                             {sku.ebookMetadata && (
@@ -2365,7 +2381,11 @@ export default function CatalogPage() {
                             )}
                             <label className="cursor-pointer inline-flex items-center gap-1 bg-card hover:bg-muted border border-border px-2.5 py-1 rounded text-xs font-medium">
                               <FileText className="w-3.5 h-3.5 text-purple-500" />
-                              {sku.ebookMetadata ? 'Adicionar Arquivo(s)' : 'Enviar E-book (PDF/EPUB)'}
+                              {sku.ebookMetadata
+                                ? 'Adicionar Arquivo(s)'
+                                : isDigitalSku(sku)
+                                  ? 'Enviar E-book (PDF/EPUB)'
+                                  : 'Enviar material só para compradores'}
                               <input
                                 type="file"
                                 multiple
@@ -2397,16 +2417,29 @@ export default function CatalogPage() {
                           <div className="pt-1 border-t border-border/60 flex flex-wrap gap-2">
                             {sku.attachments.map((att, attIdx) =>
                               att.kind === 'PREVIEW_PDF' && att.url ? (
-                                <a
+                                <div
                                   key={attIdx}
-                                  href={att.url}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1 bg-blue-500/10 hover:bg-blue-500/20 text-blue-700 dark:text-blue-300 border border-blue-500/30 px-2.5 py-1 rounded text-[11px]"
+                                  className="inline-flex items-center bg-blue-500/10 text-blue-700 dark:text-blue-300 border border-blue-500/30 rounded text-[11px] overflow-hidden"
                                 >
-                                  <Paperclip className="w-3 h-3" />
-                                  Abrir {att.label}: {att.fileName}
-                                </a>
+                                  <a
+                                    href={att.url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1 hover:bg-blue-500/20 px-2.5 py-1"
+                                  >
+                                    <Paperclip className="w-3 h-3" />
+                                    Abrir {att.label}: {att.fileName}
+                                  </a>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleRemovePreview(editingProduct.id, sku, att.url!)}
+                                    className="px-1.5 py-1 hover:text-destructive hover:bg-destructive/10 border-l border-blue-500/30"
+                                    aria-label={`Remover amostra ${att.fileName}`}
+                                    title="Remover amostra"
+                                  >
+                                    <X className="w-3 h-3" />
+                                  </button>
+                                </div>
                               ) : att.s3Key ? (
                                 <div
                                   key={attIdx}
@@ -2435,6 +2468,17 @@ export default function CatalogPage() {
                               ) : null
                             )}
                           </div>
+                        )}
+                        {!sku.isBundle && (
+                          <SkuFormatActions
+                            key={sku.id}
+                            product={editingProduct}
+                            sku={sku}
+                            products={products}
+                            onChanged={async (...ids) => {
+                              for (const id of ids) await refreshProductInState(id);
+                            }}
+                          />
                         )}
                       </div>
                     ))}

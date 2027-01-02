@@ -21,6 +21,10 @@ import {
   defaultSku,
   distributionLabel,
   ebookFiles,
+  isDigitalSku,
+  offeredSkus,
+  previewName,
+  skuFormatLabel,
 } from '@/lib/utils/catalogHelpers';
 import type { Product, Sku } from '@/types/catalog';
 import type { ShippingQuote } from '@/types/ecommerce';
@@ -49,7 +53,7 @@ export default function ProductDetailPage() {
   const router = useRouter();
   const slug = String(params?.slug || '');
 
-  const { addItem, calculateShipping, shippingZip, isLoading: shippingLoading } =
+  const { addItem, closeDrawer, calculateShipping, shippingZip, isLoading: shippingLoading } =
     useCartStore();
   const {
     items: historyItems,
@@ -351,7 +355,11 @@ export default function ProductDetailPage() {
     promoPrice !== undefined && promoPrice !== null && promoPrice > 0 && promoPrice < regularPrice;
   const effectivePrice = hasPromo ? promoPrice! : regularPrice;
   const offerLabel = distributionLabel(selectedSku);
-  const isEbook = Boolean(selectedSku?.isEbook || selectedSku?.ebookMetadata);
+  const isEbook = isDigitalSku(selectedSku);
+  // Um link antigo pode abrir uma variação que a loja já não oferece (ex.: impresso esgotado que virou e-book)
+  const offered = offeredSkus(product);
+  const formats = selectedSku && !offered.some((s) => s.id === selectedSku.id) ? [selectedSku, ...offered] : offered;
+  const extraFiles = !isEbook && selectedSku ? ebookFiles(selectedSku).length : 0;
   const availableStock = selectedSku?.availableStock ?? 0;
   // Fora de venda: a página continua abrindo por links antigos, mas a loja recusa a compra
   const forSale = product.active && selectedSku?.active !== false;
@@ -398,10 +406,10 @@ export default function ProductDetailPage() {
         unitPrice: effectivePrice,
         catalogPrice: hasPromo ? regularPrice : undefined,
         maxStock: isEbook ? 99 : Math.max(1, availableStock),
-        isEbook,
       }
     );
     if (goToCheckout && added) {
+      closeDrawer(); // incluir abre o carrinho, que ficaria por cima da tela de pagamento
       router.push('/store/checkout');
     }
   };
@@ -490,13 +498,13 @@ export default function ProductDetailPage() {
           </div>
 
           {/* SKU Selector */}
-          {product.skus.length > 0 && (
+          {formats.length > 0 && (
             <div className="space-y-2">
               <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                Formato / Variação
+                {formats.length > 1 ? 'Escolha o formato' : 'Formato'}
               </span>
               <div className="flex flex-wrap gap-2">
-                {product.skus.map((sku) => {
+                {formats.map((sku) => {
                   const active = selectedSku?.id === sku.id;
                   const skuHasPromo =
                     sku.promotionalPrice !== undefined &&
@@ -509,6 +517,7 @@ export default function ProductDetailPage() {
                     <button
                       key={sku.id}
                       type="button"
+                      aria-pressed={active}
                       onClick={() => {
                         setSelectedSku(sku);
                         setPreviewQuotes([]);
@@ -521,8 +530,8 @@ export default function ProductDetailPage() {
                       }`}
                     >
                       <div className="font-semibold text-foreground flex items-center gap-1.5">
-                        {sku.bindingType === 'DIGITAL_EBOOK' ? 'E-book Digital' : sku.bindingType}
-                        {sku.ebookMetadata && (
+                        {skuFormatLabel(sku)}
+                        {isDigitalSku(sku) && sku.ebookMetadata && (
                           <Badge variant="secondary" className="text-[9px] py-0 px-1">
                             {sku.ebookMetadata.fileFormat}
                           </Badge>
@@ -695,9 +704,9 @@ export default function ProductDetailPage() {
               {ownedSkuId && ownedSkuId === selectedSku?.id && selectedSku.distribution !== 'DOWNLOAD_GRATUITO' && (
                 <div className="space-y-2">
                   <EbookDownload key={selectedSku.id} sku={selectedSku} className="w-full">
-                    Baixar e-book
+                    {isEbook ? 'Baixar e-book' : 'Baixar material do livro'}
                   </EbookDownload>
-                  <p className="text-xs text-muted-foreground">Este livro já está liberado na sua conta.</p>
+                  <p className="text-xs text-muted-foreground">{isEbook ? 'Este livro já está liberado' : 'O material extra deste livro já está liberado'} na sua conta.</p>
                 </div>
               )}
 
@@ -750,6 +759,19 @@ export default function ProductDetailPage() {
               </div>
               )}
 
+              {isEbook && forSale && !offerLabel && ownedSkuId !== selectedSku?.id && (
+                <p className="text-xs text-muted-foreground">
+                  Livro digital: nada é enviado pelos correios. O arquivo fica liberado nesta página, para a sua conta, depois do
+                  pagamento.
+                </p>
+              )}
+              {extraFiles > 0 && ownedSkuId !== selectedSku?.id && (
+                <p className="text-xs text-muted-foreground">
+                  Livro impresso com material extra em PDF, liberado nesta página para quem compra. O material não
+                  substitui o livro.
+                </p>
+              )}
+
               {previewAttachments.length > 0 && (
                 <div className="pt-2 border-t border-border flex flex-wrap gap-2">
                   {previewAttachments.map((att) => (
@@ -762,7 +784,7 @@ export default function ProductDetailPage() {
                       className="inline-flex items-center gap-1.5 rounded-lg border border-primary/25 bg-primary/5 hover:bg-primary/10 px-3 py-1.5 text-xs text-primary font-medium transition-colors"
                     >
                       <Paperclip className="w-3.5 h-3.5" />
-                      Visualizar {att.label}
+                      Visualizar {previewAttachments.length > 1 && att.fileName ? previewName(att.fileName) : att.label}
                     </a>
                   ))}
                 </div>
@@ -771,7 +793,7 @@ export default function ProductDetailPage() {
           </Card>
 
           {/* Shipping Simulator */}
-          {!isEbook && !offerLabel && (
+          {!isEbook && !offerLabel && canBuy && (
             <Card>
               <CardContent className="p-4 space-y-3">
                 <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
@@ -844,8 +866,8 @@ export default function ProductDetailPage() {
                     </div>
                   )}
                   <div>
-                    <span className="text-muted-foreground block">Encadernação</span>
-                    <span className="font-semibold">{selectedSku.bindingType}</span>
+                    <span className="text-muted-foreground block">Formato</span>
+                    <span className="font-semibold">{skuFormatLabel(selectedSku)}</span>
                   </div>
                   {selectedSku.editionYear && (
                     <div>
