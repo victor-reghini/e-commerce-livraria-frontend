@@ -274,6 +274,12 @@ export const catalogApi = {
     return response.data;
   },
 
+  /** Se quem está logado pode baixar: comprou (avulso ou em kit), é gratuito ou é da equipe. */
+  async canDownloadEbook(skuId: string): Promise<boolean> {
+    const response = await apiClient.get<{ canDownload: boolean }>(`/api/v1/products/skus/${skuId}/ebook-access`);
+    return response.data.canDownload;
+  },
+
   async getEbookDownloadUrl(skuId: string, s3Key?: string): Promise<string> {
     const response = await apiClient.get<string>(
       `/api/v1/products/skus/${skuId}/download-ebook-url`,
@@ -289,9 +295,11 @@ export const catalogApi = {
   ): Promise<void> {
     if (!files || files.length === 0) return;
     const complementKeys: string[] = [];
+    // Escolhidos juntos, entram na ordem do nome: "Capítulo 2" antes de "Capítulo 10"
+    const ordered = [...files].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR', { numeric: true }));
 
-    for (let i = 0; i < files.length; i++) {
-      const file = files[i];
+    for (let i = 0; i < ordered.length; i++) {
+      const file = ordered[i];
       const { safeName, format, contentType } = resolveEbookFileMetadata(file);
       const presigned = await this.getEbookUploadUrl(sku.id, safeName, contentType);
       await this.uploadBinaryToPresignedUrl(presigned.uploadUrl, file, contentType, (pct) => {

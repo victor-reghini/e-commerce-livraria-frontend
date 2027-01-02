@@ -13,11 +13,8 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { isNotFound } from '@/lib/utils/apiError';
+import { apiErrorMessage, isNotFound } from '@/lib/utils/apiError';
 import { ArrowLeft, CheckCircle2, LogIn } from 'lucide-react';
-
-const errorText = (err: unknown, fallback: string) =>
-  (err as { response?: { data?: { message?: string } } })?.response?.data?.message || fallback;
 
 const FIELDS = [
   { key: 'street', label: 'Logradouro *', className: 'sm:col-span-3' },
@@ -90,7 +87,7 @@ function DonationForm() {
     donationsApi
       .quote(sku.id, quantity, cleanZip)
       .then((list) => active && setQuotes(list.filter((q) => q.available)))
-      .catch((err) => active && setError(errorText(err, 'Não foi possível calcular o frete.')))
+      .catch((err) => active && setError(apiErrorMessage(err, 'Não foi possível calcular o frete.')))
       .finally(() => active && setQuoting(false));
     return () => {
       active = false;
@@ -125,7 +122,7 @@ function DonationForm() {
         })
       );
     } catch (err) {
-      setError(errorText(err, 'Não foi possível enviar a solicitação.'));
+      setError(apiErrorMessage(err, 'Não foi possível enviar a solicitação.'));
     } finally {
       setSending(false);
     }

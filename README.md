@@ -146,7 +146,7 @@ src/
   - Aprovação administrativa (`POST /api/v1/budgets/{id}/approve`) com **Trava Visual de Inadimplência** (`422 Unprocessable Entity`).
   - Faturamento e conversão em pedido (`POST /api/v1/budgets/{id}/invoice`).
 - [x] **Área do Cliente & Download Seguro de E-books**:
-  - Histórico de pedidos e biblioteca com download seguro de e-books via link pré-assinado temporário (`GET /api/v1/products/skus/{skuId}/download-ebook-url`) em `/store/account`.
+  - Histórico de pedidos e biblioteca com download seguro de e-books via link pré-assinado temporário (`GET /api/v1/products/skus/{skuId}/download-ebook-url`) em `/store/account`. O download fica só na página do livro (`EbookDownload`), com a lista quando há vários arquivos.
 
 ---
 

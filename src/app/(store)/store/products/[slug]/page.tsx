@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { ecommerceApi } from '@/lib/api/ecommerce';
 import { catalogApi } from '@/lib/api/catalog';
+import { EbookDownload } from '@/components/store/EbookDownload';
 import { useAuthStore } from '@/lib/stores/authStore';
 import { useCartStore } from '@/lib/stores/cartStore';
 import { useBrowsingHistoryStore } from '@/lib/stores/browsingHistoryStore';
@@ -19,6 +20,7 @@ import {
   extractPreviewLinksFromCatalogingSheet,
   defaultSku,
   distributionLabel,
+  ebookFiles,
 } from '@/lib/utils/catalogHelpers';
 import type { Product, Sku } from '@/types/catalog';
 import type { ShippingQuote } from '@/types/ecommerce';
@@ -33,7 +35,6 @@ import {
   BookOpen,
   ShoppingCart,
   Zap,
-  Download,
   Truck,
   Paperclip,
   CheckCircle2,
@@ -85,12 +86,27 @@ export default function ProductDetailPage() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
-  const [downloadError, setDownloadError] = useState<string | null>(null);
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+
+  const [ownedSkuId, setOwnedSkuId] = useState<string | null>(null);
 
   useEffect(() => {
     setMounted(true);
   }, []);
+
+  const ebookSkuId = selectedSku?.ebookMetadata ? selectedSku.id : null;
+  useEffect(() => {
+    setOwnedSkuId(null);
+    if (!ebookSkuId || !isAuthenticated) return;
+    let active = true;
+    catalogApi
+      .canDownloadEbook(ebookSkuId)
+      .then((allowed) => active && allowed && setOwnedSkuId(ebookSkuId))
+      .catch(() => undefined); // sem resposta, a página segue só com a compra
+    return () => {
+      active = false;
+    };
+  }, [ebookSkuId, isAuthenticated]);
 
   useEffect(() => {
     if (!slug) return;
@@ -390,16 +406,6 @@ export default function ProductDetailPage() {
     }
   };
 
-  const handleFreeDownload = async () => {
-    if (!selectedSku) return;
-    setDownloadError(null);
-    try {
-      window.location.assign(await catalogApi.getEbookDownloadUrl(selectedSku.id));
-    } catch {
-      setDownloadError('Não foi possível baixar o arquivo. Tente de novo em instantes.');
-    }
-  };
-
   const handleSimulateShipping = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedSku) return;
@@ -671,7 +677,9 @@ export default function ProductDetailPage() {
                   ) : isEbook ? (
                     <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30 gap-1">
                       <FileText className="w-3.5 h-3.5" />
-                      {selectedSku?.distribution === 'DOACAO' ? 'Livro digital' : 'Download imediato'} ({selectedSku?.ebookMetadata?.fileFormat || 'Digital'})
+                      {selectedSku?.distribution === 'DOACAO' ? 'Livro digital' : 'Download imediato'} (
+                      {selectedSku?.ebookMetadata?.fileFormat || 'Digital'}
+                      {ebookFiles(selectedSku!).length > 1 && `, ${ebookFiles(selectedSku!).length} arquivos`})
                     </Badge>
                   ) : availableStock > 0 ? (
                     <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30 gap-1">
@@ -683,6 +691,15 @@ export default function ProductDetailPage() {
                   )}
                 </div>
               </div>
+
+              {ownedSkuId && ownedSkuId === selectedSku?.id && selectedSku.distribution !== 'DOWNLOAD_GRATUITO' && (
+                <div className="space-y-2">
+                  <EbookDownload key={selectedSku.id} sku={selectedSku} className="w-full">
+                    Baixar e-book
+                  </EbookDownload>
+                  <p className="text-xs text-muted-foreground">Este livro já está liberado na sua conta.</p>
+                </div>
+              )}
 
               {offerLabel ? (
                 <div className="space-y-2">
@@ -697,10 +714,9 @@ export default function ProductDetailPage() {
                       </Button>
                     )
                   ) : isAuthenticated ? (
-                    <Button className="w-full" disabled={!forSale} onClick={handleFreeDownload}>
-                      <Download className="w-4 h-4 mr-2" />
+                    <EbookDownload key={selectedSku!.id} sku={selectedSku!} className="w-full" disabled={!forSale}>
                       Baixar de graça
-                    </Button>
+                    </EbookDownload>
                   ) : (
                     <Link href="/login" className="block">
                       <Button className="w-full">Entrar para baixar de graça</Button>
@@ -711,11 +727,6 @@ export default function ProductDetailPage() {
                       ? 'O livro é gratuito. A loja analisa a solicitação antes de enviar.'
                       : 'O arquivo é gratuito para quem tem conta na loja.'}
                   </p>
-                  {downloadError && (
-                    <p role="alert" className="text-xs text-destructive">
-                      {downloadError}
-                    </p>
-                  )}
                 </div>
               ) : (
               <div className="flex flex-col sm:flex-row gap-3">

@@ -227,7 +227,20 @@ export function removeEbookComplementKey(
   return otherLines.join('\n');
 }
 
-/** Variação mostrada por padrão na vitrine: a primeira à venda (ou a primeira, se nenhuma estiver). */
+/** Arquivos do livro digital, na ordem de leitura: o principal e os demais (um livro pode vir dividido em capítulos). */
+export function ebookFiles(sku: Pick<Sku, 'ebookMetadata' | 'attachments'>): { s3Key: string; name: string }[] {
+  const files = (sku.attachments || []).flatMap((a) =>
+    a.kind === 'EBOOK_COMPLEMENT' && a.s3Key ? [{ s3Key: a.s3Key, name: ebookFileLabel(a.s3Key) }] : []
+  );
+  const main = sku.ebookMetadata?.fileS3Key;
+  return main ? [{ s3Key: main, name: ebookFileLabel(main) }, ...files] : files;
+}
+
+/** Tira o identificador que o envio põe na frente do nome ("<uuid>-Capitulo-1.pdf"). */
+function ebookFileLabel(s3Key: string): string {
+  return s3Key.slice(s3Key.lastIndexOf('/') + 1).replace(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}-/i, '');
+}
+
 /** Etiqueta da variação que não é vendida: para doação ou para download gratuito. */
 export function distributionLabel(sku?: Pick<Sku, 'distribution'> | null): string | null {
   if (sku?.distribution === 'DOACAO') return 'Para doação';
@@ -235,6 +248,7 @@ export function distributionLabel(sku?: Pick<Sku, 'distribution'> | null): strin
   return null;
 }
 
+/** Variação mostrada por padrão na vitrine: a primeira à venda (ou a primeira, se nenhuma estiver). */
 export function defaultSku(product: Pick<Product, 'skus'>): Sku | undefined {
   return product.skus?.find((s) => s.active !== false) ?? product.skus?.[0];
 }
